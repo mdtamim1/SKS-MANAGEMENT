@@ -1,0 +1,75 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'core/auth/auth_controller.dart';
+import 'core/config/app_config.dart';
+import 'core/routing/mobile_router.dart';
+import 'core/theme/sks_theme.dart';
+import 'features/ledger/presentation/ledger_providers.dart';
+import 'l10n/app_localizations.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Supabase.initialize(
+    url: AppConfig.supabaseUrl,
+    publishableKey: AppConfig.supabasePublishableKey,
+  );
+  runApp(const ProviderScope(child: SksMobileApp()));
+}
+
+class SksMobileApp extends ConsumerStatefulWidget {
+  const SksMobileApp({super.key});
+
+  @override
+  ConsumerState<SksMobileApp> createState() => _SksMobileAppState();
+}
+
+class _SksMobileAppState extends ConsumerState<SksMobileApp>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.read(authControllerProvider.notifier).verifySessionOnResume();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen<String?>(activeSessionKeyProvider, (prev, next) {
+      if (prev != next) {
+        invalidateAllLedgerProviders(ref.invalidate);
+      }
+    });
+    final router = ref.watch(mobileRouterProvider);
+    final locale = ref.watch(localeProvider);
+    final themeMode = ref.watch(themeModeProvider);
+
+    return MaterialApp.router(
+      title: 'SKS MANAGEMENT',
+      debugShowCheckedModeBanner: false,
+      theme: SksTheme.light(),
+      darkTheme: SksTheme.dark(),
+      themeMode: themeMode,
+      locale: locale,
+      supportedLocales: const [Locale('en'), Locale('bn')],
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
+      ],
+      routerConfig: router,
+    );
+  }
+}
