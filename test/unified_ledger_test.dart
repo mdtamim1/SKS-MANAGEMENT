@@ -97,6 +97,9 @@ const _sampleStaff = [
     id: 's-1',
     roleType: 'staff',
     fullName: 'md lemon',
+    phone: '01811223344',
+    designation: 'Editor',
+    address: 'Mirpur-10, Dhaka',
     monthlySalaryPaisa: 1000000,
     joinDate: '2026-12-01',
     isActive: true,
@@ -105,6 +108,7 @@ const _sampleStaff = [
     totalAdvanceTakenPaisa: 0,
     totalPaidPaisa: 500000,
     pendingBalancePaisa: 500000,
+    lastPaidDate: '2026-12-15',
   ),
 ];
 
@@ -114,6 +118,8 @@ const _sampleWorks = [
     workCode: 'WRK-261223-ACTIVE',
     title: 'Active Interior Job',
     clientName: 'Rahim Corp',
+    clientPhone: '01711000111',
+    clientAddress: 'Gulshan-2, Dhaka',
     contractAmountPaisa: 2000000,
     openingDuePaisa: 0,
     workDate: '2026-12-23',
@@ -376,6 +382,16 @@ void main() {
       expect(find.text('New Work'), findsNothing);
       expect(find.text('Bill / Expense'), findsNothing);
 
+      // Exact hex color overrides on Company Capital Box header (#025CBD) & balance (#FF0000)
+      final capHeader = tester.widget<Text>(
+        find.text('COMPANY CAPITAL BOX (STOCK CASH)'),
+      );
+      expect(capHeader.style?.color, const Color(0xFF025CBD));
+      final capBalance = tester.widget<Text>(
+        find.text(_sampleDashboard.companyCash.format()),
+      );
+      expect(capBalance.style?.color, const Color(0xFFFF0000));
+
       // #9: Yearly analytics option works cleanly
       expect(find.text('7 Days'), findsOneWidget);
       expect(find.text('1 Month'), findsOneWidget);
@@ -414,26 +430,59 @@ void main() {
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
 
-      // #1: Staff Pay Salary -> Owner Split UI
+      // #1: Staff Pay Salary -> Owner Split UI + Floating Profile Dropdown + Address + Delete/Deactivate
       await tester.tap(find.text('Staff'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('md lemon • Editor'));
+      await tester.pumpAndSettle();
+      expect(find.text('STAFF PROFILE DETAILS'), findsOneWidget);
+      expect(find.text('Mirpur-10, Dhaka'), findsOneWidget);
+      expect(find.text('Deactivate'), findsNWidgets(2));
+      await tester.tap(find.text('Delete (2FA)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Google Authenticator Required'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Add Staff'));
+      await tester.pumpAndSettle();
+      expect(find.text('Staff Address (Optional)'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
       await tester.tap(find.text('Pay Salary').first);
       await tester.pumpAndSettle();
       expect(find.text('Pay From'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
 
-      // #5 & #6: Active work allows Edit Contract, Completed work is locked
+      // #5 & #6: Active work allows Edit Contract, Completed work is locked, Client Info & Address visible, Work TOTP delete available
       await tester.tap(find.text("Work's"));
       await tester.pumpAndSettle();
+      expect(find.text('CLIENT INFORMATION'), findsOneWidget);
+      expect(find.text('Gulshan-2, Dhaka'), findsOneWidget);
+      expect(find.text('01711000111'), findsOneWidget);
       expect(find.text('Edit Contract'), findsNWidgets(2));
       expect(find.text('Completed & locked (edits disabled)'), findsOneWidget);
       expect(find.text('COMPLETED'), findsOneWidget);
+
+      await tester.tap(find.text('Add Work'));
+      await tester.pumpAndSettle();
+      expect(find.text('Client Address (Optional)'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
 
       // Selecting the completed work locks its detail panel too
       await tester.tap(find.text('Completed Video Edit'));
       await tester.pumpAndSettle();
       expect(find.text('LOCKED'), findsOneWidget);
+      await tester.tap(
+        find.byTooltip('Delete work (Google Authenticator)').last,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Google Authenticator Required'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
 
       // #10: Monthly Audit module renders overall audit + Color Print
       await tester.tap(find.text('Monthly Audit'));

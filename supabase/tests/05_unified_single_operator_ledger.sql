@@ -1,5 +1,5 @@
 begin;
-select extensions.plan(20);
+select extensions.plan(26);
 
 do $$
 declare
@@ -108,8 +108,8 @@ begin
   end if;
 
   -- Workforce Setup + Jan 1 Auto Payroll Accrual (#12)
-  v_staff := public.ul_create_staff('staff', 'Kamrul Staff', '01800000001', 'Electrician', 1000000, app.today_dhaka(), 0, null);
-  v_mgr := public.ul_create_staff('manager', 'Lemon Manager', '01800000002', 'Site Lead', 1500000, app.today_dhaka(), 500000, 'Prev Due 5k');
+  v_staff := public.ul_create_staff('staff', 'Kamrul Staff', '01800000001', 'Electrician', 1000000, app.today_dhaka(), 0, null, 'Mirpur-10, Dhaka');
+  v_mgr := public.ul_create_staff('manager', 'Lemon Manager', '01800000002', 'Site Lead', 1500000, app.today_dhaka(), 500000, 'Prev Due 5k', 'Dhanmondi, Dhaka');
 
   perform public.sync_unified_monthly_payroll('2027-01-01'::date);
   perform public.sync_unified_monthly_payroll('2027-01-01'::date);
@@ -148,17 +148,17 @@ begin
     raise exception 'Expected Owner B = 400000 after custom split';
   end if;
 
-  -- Work creation + Client Advance 10,000 + Edit Contract before completion (#6)
+  -- Work creation + Client Advance 10,000 + Client Address + Edit Contract before completion (#6)
   v_work := public.ul_create_work(
-    'Gulshan Setup', 'Mr. Rahim', null, 2000000, 0, app.today_dhaka(), null, null,
-    200000, 'Cable Cost', 'owner', v_owner_a.id, 1000000
+    'Gulshan Setup', 'Mr. Rahim', '01711000111', 2000000, 0, app.today_dhaka(), null, null,
+    200000, 'Cable Cost', 'owner', v_owner_a.id, 1000000, 'House 12, Road 7, Gulshan-2'
   );
   if (select net_profit_paisa from public.v_works_ledger_summary where id = v_work.id) <> 1800000 then
     raise exception 'Expected initial work net profit = 1800000 (20k - 2k)';
   end if;
 
   -- Edit Contract amount up to 25,000 while active (#6)
-  perform public.ul_update_work(v_work.id, 'Gulshan Setup v2', 'Mr. Rahim', null, 2500000, app.today_dhaka(), null, 'Revised contract');
+  perform public.ul_update_work(v_work.id, 'Gulshan Setup v2', 'Mr. Rahim', '01711000111', 2500000, app.today_dhaka(), null, 'Revised contract', 'Banani DOHS, Dhaka');
   if (select net_profit_paisa from public.v_works_ledger_summary where id = v_work.id) <> 2300000 then
     raise exception 'Expected revised work net profit = 2300000 (25k - 2k)';
   end if;
@@ -306,6 +306,86 @@ select extensions.is(
   (select count(*)::integer from public.v_daily_cashflow_30d),
   30,
   '30-day cashflow view returns exact 30 daily buckets'
+);
+
+-- ERP v3 Checks: Staff & Work Addresses, Direct Delete Blocks, Deactivate & Soft-Delete with ZERO Txn Impact, and TOTP Work Delete
+select extensions.is(
+  (select address from public.v_staff_ledger_summary where full_name = 'Kamrul Staff' limit 1),
+  'Mirpur-10, Dhaka',
+  'Staff address stored and exposed via v_staff_ledger_summary'
+);
+select extensions.is(
+  (select client_address from public.v_works_ledger_summary where title = 'Gulshan Setup v2' limit 1),
+  'Banani DOHS, Dhaka',
+  'Client address updated and exposed via v_works_ledger_summary'
+);
+select extensions.throws_ok(
+  $$delete from public.ledger_staff where full_name = 'Kamrul Staff'$$,
+  '42501',
+  null,
+  'Direct SQL DELETE on ledger_staff blocked from authenticated role'
+);
+select extensions.throws_ok(
+  $$delete from public.ledger_works where title = 'Gulshan Setup v2'$$,
+  '42501',
+  null,
+  'Direct SQL DELETE on ledger_works blocked from authenticated role'
+);
+
+do $$
+declare
+  v_paid_before bigint;
+  v_cash_before bigint;
+  v_staff_id uuid;
+  v_mgr_id uuid;
+  v_work_id uuid;
+begin
+  select total_staff_paid_paisa, company_cash_balance_paisa
+  into v_paid_before, v_cash_before
+  from public.v_company_box_dashboard;
+
+  select id into v_mgr_id from public.ledger_staff where full_name = 'Lemon Manager' limit 1;
+  select id into v_staff_id from public.ledger_staff where full_name = 'Kamrul Staff' limit 1;
+  select id into v_work_id from public.ledger_works where title = 'Gulshan Setup v2' limit 1;
+
+  -- Deactivate manager and ensure Feb auto payroll skips inactive manager
+  perform public.ul_set_staff_active(v_mgr_id, false);
+  perform public.sync_unified_monthly_payroll('2027-02-01'::date);
+
+  if exists (select 1 from public.ledger_staff_txns where person_id = v_mgr_id and salary_month = '2027-02-01'::date) then
+    raise exception 'Deactivated manager must not receive future auto salary';
+  end if;
+
+  -- Soft-delete staff via TOTP (keeps ALL historical txns & totals intact)
+  perform public.ul_delete_ledger_entry('staff_person', v_staff_id);
+  perform public.sync_unified_monthly_payroll('2027-03-01'::date);
+  if (select deleted_at is null or is_active from public.ledger_staff where id = v_staff_id) then
+    raise exception 'Expected soft-deleted staff to have is_active=false and deleted_at set';
+  end if;
+  if exists (select 1 from public.ledger_staff_txns where person_id = v_staff_id and salary_month = '2027-03-01'::date) then
+    raise exception 'Soft-deleted staff must not receive future auto salary';
+  end if;
+  if (select total_staff_paid_paisa from public.v_company_box_dashboard) <> v_paid_before
+     or (select company_cash_balance_paisa from public.v_company_box_dashboard) <> v_cash_before then
+    raise exception 'Staff soft-delete must NOT alter historical staff paid totals or cash balance';
+  end if;
+  if (select (ul_get_monthly_audit(date_trunc('month', app.today_dhaka())::date)->'profit_merge'->>'salaries_paid_paisa')::bigint) <> 1000000 then
+    raise exception 'Monthly Audit must preserve historical paid salary after staff soft-delete';
+  end if;
+
+  -- TOTP-authenticated delete of completed work cleanly deletes work & linked txns
+  perform public.ul_delete_ledger_entry('work', v_work_id);
+end $$;
+
+select extensions.is(
+  (select count(*)::integer from public.ledger_staff_txns where person_id = (select id from public.ledger_staff where full_name = 'Kamrul Staff' limit 1)),
+  4,
+  'Soft-deleted staff retains all 4 historical staff ledger transactions untouched (Jan+Feb+2 payments)'
+);
+select extensions.is(
+  (select count(*)::integer from public.ledger_works where title = 'Gulshan Setup v2'),
+  0,
+  'TOTP-authorized delete removes work cleanly'
 );
 
 select * from extensions.finish();

@@ -40,6 +40,8 @@ class _WorksLedgerViewState extends ConsumerState<WorksLedgerView> {
       if (q.isNotEmpty &&
           !w.title.toLowerCase().contains(q) &&
           !(w.clientName?.toLowerCase().contains(q) ?? false) &&
+          !(w.clientPhone?.toLowerCase().contains(q) ?? false) &&
+          !(w.clientAddress?.toLowerCase().contains(q) ?? false) &&
           !w.workCode.toLowerCase().contains(q)) {
         return false;
       }
@@ -374,14 +376,6 @@ class _WorkBiteTile extends ConsumerWidget {
                             fontSize: 15,
                           ),
                         ),
-                        if (work.clientName != null)
-                          Text(
-                            work.clientName!,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: p.textSecondary,
-                            ),
-                          ),
                       ],
                     ),
                   ),
@@ -415,8 +409,106 @@ class _WorkBiteTile extends ConsumerWidget {
                       ],
                     ),
                   ),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    tooltip: 'Delete work (Google Authenticator)',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                    icon: Icon(Icons.delete_outline, size: 18, color: p.negative),
+                    onPressed: () => showVerifyTotpDeleteDialog(
+                      context,
+                      ref,
+                      entityType: 'work',
+                      entryId: work.id,
+                      entryTitle: '${work.workCode} • ${work.title}',
+                      amountText: work.contractAmount.format(),
+                    ),
+                  ),
                 ],
               ),
+              if (work.clientName != null ||
+                  work.clientPhone != null ||
+                  work.clientAddress != null) ...[
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: p.surfaceAlt.withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
+                    border: Border.all(color: p.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 4,
+                        children: [
+                          if (work.clientName != null)
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.person_outline,
+                                    size: 13, color: p.textMuted),
+                                const SizedBox(width: 4),
+                                Text(
+                                  work.clientName!,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          if (work.clientPhone != null)
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.phone_outlined,
+                                    size: 13, color: p.textMuted),
+                                const SizedBox(width: 4),
+                                Text(
+                                  work.clientPhone!,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: p.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                        ],
+                      ),
+                      if (work.clientAddress != null) ...[
+                        const SizedBox(height: 3),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(top: 1),
+                              child: Icon(Icons.location_on_outlined,
+                                  size: 13, color: p.textMuted),
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                work.clientAddress!,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: p.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 10),
               Container(
                 padding: const EdgeInsets.all(10),
@@ -665,38 +757,106 @@ class _WorkKhataPanel extends ConsumerWidget {
                 ],
               ),
             ),
-            if (work.isCompleted)
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: p.positiveBg,
-                  borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
-                  border: Border.all(color: p.positive.withValues(alpha: 0.4)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.lock_outline, size: 13, color: p.positive),
-                    const SizedBox(width: 4),
-                    Text(
-                      'LOCKED',
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        color: p.positive,
-                      ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (work.isCompleted)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: p.positiveBg,
+                      borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
+                      border:
+                          Border.all(color: p.positive.withValues(alpha: 0.4)),
                     ),
-                  ],
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.lock_outline, size: 13, color: p.positive),
+                        const SizedBox(width: 4),
+                        Text(
+                          'LOCKED',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: p.positive,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  OutlinedButton.icon(
+                    onPressed: () => _confirmCompleteWork(context, ref),
+                    icon: const Icon(Icons.check_circle_outline, size: 16),
+                    label: const Text('Complete'),
+                  ),
+                const SizedBox(width: 6),
+                IconButton(
+                  tooltip: 'Delete work (Google Authenticator)',
+                  icon: Icon(Icons.delete_outline, size: 20, color: p.negative),
+                  onPressed: () => showVerifyTotpDeleteDialog(
+                    context,
+                    ref,
+                    entityType: 'work',
+                    entryId: work.id,
+                    entryTitle: '${work.workCode} • ${work.title}',
+                    amountText: work.contractAmount.format(),
+                  ),
                 ),
-              )
-            else
-              OutlinedButton.icon(
-                onPressed: () => _confirmCompleteWork(context, ref),
-                icon: const Icon(Icons.check_circle_outline, size: 16),
-                label: const Text('Complete'),
-              ),
+              ],
+            ),
           ],
+        ),
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: p.surfaceAlt,
+            borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
+            border: Border.all(color: p.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'CLIENT INFORMATION',
+                style: TextStyle(
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w700,
+                  color: p.textMuted,
+                  letterSpacing: 0.5,
+                ),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                'Client: ${work.clientName ?? 'Not specified'}',
+                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+              ),
+              if (work.clientPhone != null) ...[
+                const SizedBox(height: 2),
+                Text(
+                  'Phone: ${work.clientPhone!}',
+                  style: TextStyle(fontSize: 12, color: p.textSecondary),
+                ),
+              ],
+              if (work.clientAddress != null) ...[
+                const SizedBox(height: 2),
+                Text(
+                  'Address: ${work.clientAddress!}',
+                  style: TextStyle(fontSize: 12, color: p.textSecondary),
+                ),
+              ],
+              if (work.notes != null) ...[
+                const SizedBox(height: 2),
+                Text(
+                  'Notes: ${work.notes!}',
+                  style: TextStyle(fontSize: 12, color: p.textSecondary),
+                ),
+              ],
+            ],
+          ),
         ),
         const SizedBox(height: 12),
         if (!work.isCompleted) ...[

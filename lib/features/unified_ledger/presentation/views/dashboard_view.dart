@@ -102,10 +102,10 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
             front: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                const Text(
                   'COMPANY CAPITAL BOX (STOCK CASH)',
                   style: TextStyle(
-                    color: SksColors.brassDark,
+                    color: Color(0xFF025CBD),
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.7,
@@ -114,13 +114,11 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                 const SizedBox(height: 6),
                 Text(
                   box.companyCash.format(),
-                  style: TextStyle(
-                    color: box.companyCashBalancePaisa < 0
-                        ? SksColors.negativeDark
-                        : const Color(0xFFFFFFFF),
+                  style: const TextStyle(
+                    color: Color(0xFFFF0000),
                     fontSize: 32,
                     fontWeight: FontWeight.w700,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+                    fontFeatures: [FontFeature.tabularFigures()],
                   ),
                 ),
                 const SizedBox(height: 4),

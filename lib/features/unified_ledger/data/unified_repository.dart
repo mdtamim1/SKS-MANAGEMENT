@@ -119,11 +119,14 @@ class UnifiedRepository {
   }
 
   Future<List<StaffLedgerSummary>> fetchStaffList({String? roleType}) async {
-    var q = _client.from('v_staff_ledger_summary').select();
+    var q = _client
+        .from('v_staff_ledger_summary')
+        .select()
+        .isFilter('deleted_at', null);
     if (roleType != null) {
       q = q.eq('role_type', roleType);
     }
-    final rows = await q.order('created_at');
+    final rows = await q.order('is_active', ascending: false).order('created_at');
     return rows.map((r) => StaffLedgerSummary.fromJson(r)).toList();
   }
 
@@ -143,6 +146,7 @@ class UnifiedRepository {
     required String fullName,
     String? phone,
     String? designation,
+    String? address,
     required int monthlySalaryPaisa,
     required DateTime joinDate,
     int openingDuePaisa = 0,
@@ -159,6 +163,43 @@ class UnifiedRepository {
         'p_join_date': _isoDate(joinDate),
         'p_opening_due_paisa': openingDuePaisa,
         'p_notes': notes,
+        'p_address': address,
+      },
+    );
+  }
+
+  Future<void> updateStaffProfile({
+    required String personId,
+    required String fullName,
+    String? phone,
+    String? designation,
+    String? address,
+    required int monthlySalaryPaisa,
+    String? notes,
+  }) async {
+    await _client.rpc(
+      'ul_update_staff_profile',
+      params: {
+        'p_person_id': personId,
+        'p_full_name': fullName,
+        'p_phone': phone,
+        'p_designation': designation,
+        'p_address': address,
+        'p_monthly_salary_paisa': monthlySalaryPaisa,
+        'p_notes': notes,
+      },
+    );
+  }
+
+  Future<void> setStaffActive({
+    required String personId,
+    required bool isActive,
+  }) async {
+    await _client.rpc(
+      'ul_set_staff_active',
+      params: {
+        'p_person_id': personId,
+        'p_is_active': isActive,
       },
     );
   }
@@ -240,6 +281,7 @@ class UnifiedRepository {
     required String title,
     String? clientName,
     String? clientPhone,
+    String? clientAddress,
     required int contractAmountPaisa,
     int openingDuePaisa = 0,
     required DateTime workDate,
@@ -267,6 +309,7 @@ class UnifiedRepository {
         'p_initial_expense_source': initialExpenseSource,
         'p_initial_owner_id': initialOwnerId,
         'p_client_advance_paisa': clientAdvancePaisa,
+        'p_client_address': clientAddress,
       },
     );
   }
@@ -276,6 +319,7 @@ class UnifiedRepository {
     required String title,
     String? clientName,
     String? clientPhone,
+    String? clientAddress,
     required int contractAmountPaisa,
     required DateTime workDate,
     DateTime? dueDate,
@@ -292,6 +336,7 @@ class UnifiedRepository {
         'p_work_date': _isoDate(workDate),
         'p_due_date': dueDate != null ? _isoDate(dueDate) : null,
         'p_notes': notes,
+        'p_client_address': clientAddress,
       },
     );
   }

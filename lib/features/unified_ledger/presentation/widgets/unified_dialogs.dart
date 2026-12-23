@@ -215,7 +215,8 @@ class _PaymentSourceSelector extends StatelessWidget {
 Future<bool> showVerifyTotpDeleteDialog(
   BuildContext context,
   WidgetRef ref, {
-  required String entityType, // 'owner_txn' | 'staff_txn' | 'work_txn' | 'bill_expense'
+  required String
+      entityType, // 'owner_txn' | 'staff_txn' | 'work_txn' | 'bill_expense' | 'staff_person' | 'work'
   required String entryId,
   required String entryTitle,
   required String amountText,
@@ -324,7 +325,11 @@ class _TotpDeleteDialogState extends State<_TotpDeleteDialog> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Amount: ${widget.amountText} • Deleting permanently updates all ledgers.',
+                    widget.entityType == 'staff_person'
+                        ? '${widget.amountText} • Discontinues this profile from the active list. All historical transactions & totals remain 100% intact.'
+                        : widget.entityType == 'work'
+                            ? 'Contract: ${widget.amountText} • Permanently removes this work and its entries from ledgers.'
+                            : 'Amount: ${widget.amountText} • Deleting permanently updates all ledgers.',
                     style: TextStyle(fontSize: 12, color: p.textSecondary),
                   ),
                 ],
@@ -1024,6 +1029,7 @@ class _AddStaffDialogState extends State<_AddStaffDialog> {
   final _nameCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   final _desigCtrl = TextEditingController();
+  final _addressCtrl = TextEditingController();
   final _salaryCtrl = TextEditingController();
   final _openingCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
@@ -1037,6 +1043,7 @@ class _AddStaffDialogState extends State<_AddStaffDialog> {
     _nameCtrl.dispose();
     _phoneCtrl.dispose();
     _desigCtrl.dispose();
+    _addressCtrl.dispose();
     _salaryCtrl.dispose();
     _openingCtrl.dispose();
     _notesCtrl.dispose();
@@ -1085,6 +1092,9 @@ class _AddStaffDialogState extends State<_AddStaffDialog> {
                 _phoneCtrl.text.trim().isEmpty ? null : _phoneCtrl.text.trim(),
             designation:
                 _desigCtrl.text.trim().isEmpty ? null : _desigCtrl.text.trim(),
+            address: _addressCtrl.text.trim().isEmpty
+                ? null
+                : _addressCtrl.text.trim(),
             monthlySalaryPaisa: salaryPaisa,
             joinDate: _joinDate,
             openingDuePaisa: openingPaisa,
@@ -1136,6 +1146,16 @@ class _AddStaffDialogState extends State<_AddStaffDialog> {
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _addressCtrl,
+                maxLines: 2,
+                minLines: 1,
+                decoration: InputDecoration(
+                  labelText: '$roleLabel Address (Optional)',
+                  hintText: 'House, Road, Area, City',
+                ),
               ),
               const SizedBox(height: 10),
               TextField(
@@ -1201,40 +1221,160 @@ Future<bool> showEditStaffRateDialog(
   WidgetRef ref, {
   required StaffLedgerSummary person,
 }) async {
-  final ctrl = TextEditingController(
+  return showEditStaffProfileDialog(context, ref, person: person);
+}
+
+Future<bool> showEditStaffProfileDialog(
+  BuildContext context,
+  WidgetRef ref, {
+  required StaffLedgerSummary person,
+}) async {
+  final nameCtrl = TextEditingController(text: person.fullName);
+  final phoneCtrl = TextEditingController(text: person.phone ?? '');
+  final desigCtrl = TextEditingController(text: person.designation ?? '');
+  final addrCtrl = TextEditingController(text: person.address ?? '');
+  final rateCtrl = TextEditingController(
     text: (person.monthlySalaryPaisa / 100).toStringAsFixed(2),
   );
+  final notesCtrl = TextEditingController(text: person.notes ?? '');
+  String? err;
+  var saving = false;
+
   final ok = await showDialog<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text('Monthly Salary • ${person.fullName}'),
-      content: TextField(
-        controller: ctrl,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        decoration:
-            const InputDecoration(labelText: 'Monthly Salary Rate (৳) *'),
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setState) => AlertDialog(
+        title: Text('Edit Profile & Salary • ${person.fullName}'),
+        content: SizedBox(
+          width: 450,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (err != null) ...[
+                  _ErrorBanner(err!),
+                  const SizedBox(height: 10),
+                ],
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(labelText: 'Full Name *'),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: phoneCtrl,
+                        keyboardType: TextInputType.phone,
+                        decoration: const InputDecoration(labelText: 'Phone'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: desigCtrl,
+                        decoration:
+                            const InputDecoration(labelText: 'Designation'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: addrCtrl,
+                  maxLines: 2,
+                  minLines: 1,
+                  decoration: const InputDecoration(labelText: 'Address'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: rateCtrl,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                    labelText: 'Monthly Salary Rate (৳) *',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: notesCtrl,
+                  decoration: const InputDecoration(labelText: 'Notes'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: saving ? null : () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: saving
+                ? null
+                : () async {
+                    final fullName = nameCtrl.text.trim();
+                    if (fullName.isEmpty) {
+                      setState(() => err = 'Full name is required.');
+                      return;
+                    }
+                    int paisa;
+                    try {
+                      paisa = Money.parse(rateCtrl.text).paisa;
+                    } catch (_) {
+                      setState(() => err = 'Enter a valid salary amount.');
+                      return;
+                    }
+                    if (paisa < 0) {
+                      setState(() => err = 'Salary cannot be negative.');
+                      return;
+                    }
+                    setState(() {
+                      saving = true;
+                      err = null;
+                    });
+                    try {
+                      await ref
+                          .read(unifiedRepositoryProvider)
+                          .updateStaffProfile(
+                            personId: person.id,
+                            fullName: fullName,
+                            phone: phoneCtrl.text.trim().isEmpty
+                                ? null
+                                : phoneCtrl.text.trim(),
+                            designation: desigCtrl.text.trim().isEmpty
+                                ? null
+                                : desigCtrl.text.trim(),
+                            address: addrCtrl.text.trim().isEmpty
+                                ? null
+                                : addrCtrl.text.trim(),
+                            monthlySalaryPaisa: paisa,
+                            notes: notesCtrl.text.trim().isEmpty
+                                ? null
+                                : notesCtrl.text.trim(),
+                          );
+                      invalidateAllUnifiedProviders(ref.invalidate);
+                      if (ctx.mounted) Navigator.of(ctx).pop(true);
+                    } catch (e) {
+                      setState(() {
+                        saving = false;
+                        err = e.toString();
+                      });
+                    }
+                  },
+            child: Text(saving ? 'Saving...' : 'Save Changes'),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(ctx).pop(false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () async {
-            final paisa = tryParseMoney(ctrl.text).paisa;
-            await ref.read(unifiedRepositoryProvider).updateStaffRate(
-                  personId: person.id,
-                  monthlySalaryPaisa: paisa,
-                );
-            invalidateAllUnifiedProviders(ref.invalidate);
-            if (ctx.mounted) Navigator.of(ctx).pop(true);
-          },
-          child: const Text('Update Rate'),
-        ),
-      ],
     ),
   );
-  ctrl.dispose();
+  nameCtrl.dispose();
+  phoneCtrl.dispose();
+  desigCtrl.dispose();
+  addrCtrl.dispose();
+  rateCtrl.dispose();
+  notesCtrl.dispose();
   return ok ?? false;
 }
 
@@ -1453,9 +1593,11 @@ class _StaffTxnDialogState extends State<_StaffTxnDialog> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'Current Pending Balance:',
-                      style: TextStyle(fontSize: 12, color: p.textSecondary),
+                    Expanded(
+                      child: Text(
+                        'Current Pending Balance:',
+                        style: TextStyle(fontSize: 12, color: p.textSecondary),
+                      ),
                     ),
                     Text(
                       widget.person.pendingBalance.format(),
@@ -1561,14 +1703,16 @@ class _StaffTxnDialogState extends State<_StaffTxnDialog> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              _customOwnerSplit
-                                  ? 'ENTER DEDUCTION PER OWNER'
-                                  : 'AUTO EQUAL SPLIT ACROSS OWNERS',
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                color: p.textMuted,
+                            Expanded(
+                              child: Text(
+                                _customOwnerSplit
+                                    ? 'ENTER DEDUCTION PER OWNER'
+                                    : 'AUTO EQUAL SPLIT ACROSS OWNERS',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: p.textMuted,
+                                ),
                               ),
                             ),
                             Text(
@@ -1744,6 +1888,7 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
   final _titleCtrl = TextEditingController();
   final _clientCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
+  final _clientAddressCtrl = TextEditingController();
   final _contractCtrl = TextEditingController();
   final _advanceCtrl = TextEditingController();
   final _expenseCtrl = TextEditingController();
@@ -1766,6 +1911,7 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
     _titleCtrl.dispose();
     _clientCtrl.dispose();
     _phoneCtrl.dispose();
+    _clientAddressCtrl.dispose();
     _contractCtrl.dispose();
     _advanceCtrl.dispose();
     _expenseCtrl.dispose();
@@ -1823,6 +1969,9 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
                 _clientCtrl.text.trim().isEmpty ? null : _clientCtrl.text.trim(),
             clientPhone:
                 _phoneCtrl.text.trim().isEmpty ? null : _phoneCtrl.text.trim(),
+            clientAddress: _clientAddressCtrl.text.trim().isEmpty
+                ? null
+                : _clientAddressCtrl.text.trim(),
             contractAmountPaisa: contractPaisa,
             openingDuePaisa: prevDuePaisa,
             workDate: _workDate,
@@ -1890,6 +2039,16 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _clientAddressCtrl,
+                maxLines: 2,
+                minLines: 1,
+                decoration: const InputDecoration(
+                  labelText: 'Client Address (Optional)',
+                  hintText: 'House, Road, Area, City',
+                ),
               ),
               const SizedBox(height: 10),
               Row(
@@ -1967,11 +2126,14 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text(
-                          'Auto Net Profit (Contract − Expense)',
-                          style: TextStyle(
-                              fontSize: 12, fontWeight: FontWeight.w700),
+                        const Expanded(
+                          child: Text(
+                            'Auto Net Profit (Contract − Expense)',
+                            style: TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.w700),
+                          ),
                         ),
+                        const SizedBox(width: 8),
                         Text(
                           Money(profit).format(showPlusSign: true),
                           style: TextStyle(
@@ -1987,11 +2149,14 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          'Remaining Client Due',
-                          style:
-                              TextStyle(fontSize: 11.5, color: p.textSecondary),
+                        Expanded(
+                          child: Text(
+                            'Remaining Client Due',
+                            style:
+                                TextStyle(fontSize: 11.5, color: p.textSecondary),
+                          ),
                         ),
+                        const SizedBox(width: 8),
                         Text(
                           Money(remainingDue).format(),
                           style: const TextStyle(
@@ -2086,6 +2251,7 @@ class _EditWorkDialogState extends State<_EditWorkDialog> {
   late final TextEditingController _titleCtrl;
   late final TextEditingController _clientCtrl;
   late final TextEditingController _phoneCtrl;
+  late final TextEditingController _clientAddressCtrl;
   late final TextEditingController _contractCtrl;
   late final TextEditingController _notesCtrl;
   late DateTime _workDate;
@@ -2098,6 +2264,8 @@ class _EditWorkDialogState extends State<_EditWorkDialog> {
     _titleCtrl = TextEditingController(text: widget.work.title);
     _clientCtrl = TextEditingController(text: widget.work.clientName ?? '');
     _phoneCtrl = TextEditingController(text: widget.work.clientPhone ?? '');
+    _clientAddressCtrl =
+        TextEditingController(text: widget.work.clientAddress ?? '');
     _contractCtrl = TextEditingController(
       text: (widget.work.contractAmountPaisa / 100).toStringAsFixed(2),
     );
@@ -2110,6 +2278,7 @@ class _EditWorkDialogState extends State<_EditWorkDialog> {
     _titleCtrl.dispose();
     _clientCtrl.dispose();
     _phoneCtrl.dispose();
+    _clientAddressCtrl.dispose();
     _contractCtrl.dispose();
     _notesCtrl.dispose();
     super.dispose();
@@ -2144,6 +2313,9 @@ class _EditWorkDialogState extends State<_EditWorkDialog> {
                 _clientCtrl.text.trim().isEmpty ? null : _clientCtrl.text.trim(),
             clientPhone:
                 _phoneCtrl.text.trim().isEmpty ? null : _phoneCtrl.text.trim(),
+            clientAddress: _clientAddressCtrl.text.trim().isEmpty
+                ? null
+                : _clientAddressCtrl.text.trim(),
             contractAmountPaisa: contractPaisa,
             workDate: _workDate,
             notes:
@@ -2202,6 +2374,15 @@ class _EditWorkDialogState extends State<_EditWorkDialog> {
                 ],
               ),
               const SizedBox(height: 10),
+              TextField(
+                controller: _clientAddressCtrl,
+                maxLines: 2,
+                minLines: 1,
+                decoration: const InputDecoration(
+                  labelText: 'Client Address (Optional)',
+                ),
+              ),
+              const SizedBox(height: 10),
               Row(
                 children: [
                   Expanded(
@@ -2241,8 +2422,11 @@ class _EditWorkDialogState extends State<_EditWorkDialog> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Updated Net Profit',
-                            style: TextStyle(fontSize: 12)),
+                        const Expanded(
+                          child: Text('Updated Net Profit',
+                              style: TextStyle(fontSize: 12)),
+                        ),
+                        const SizedBox(width: 8),
                         Text(
                           Money(newProfit).format(showPlusSign: true),
                           style: TextStyle(
@@ -2256,8 +2440,11 @@ class _EditWorkDialogState extends State<_EditWorkDialog> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Updated Client Due',
-                            style: TextStyle(fontSize: 12)),
+                        const Expanded(
+                          child: Text('Updated Client Due',
+                              style: TextStyle(fontSize: 12)),
+                        ),
+                        const SizedBox(width: 8),
                         Text(
                           Money(newDue).format(),
                           style: const TextStyle(fontWeight: FontWeight.w700),

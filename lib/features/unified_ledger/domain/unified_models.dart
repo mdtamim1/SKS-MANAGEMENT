@@ -316,7 +316,9 @@ class StaffLedgerSummary {
     required this.pendingBalancePaisa,
     this.phone,
     this.designation,
+    this.address,
     this.notes,
+    this.deletedAt,
     this.latestSalaryMonth,
     this.lastPaidDate,
   });
@@ -326,10 +328,12 @@ class StaffLedgerSummary {
   final String fullName;
   final String? phone;
   final String? designation;
+  final String? address;
   final int monthlySalaryPaisa;
   final String joinDate;
   final String? notes;
   final bool isActive;
+  final String? deletedAt;
   final int totalAccruedPaisa;
   final int totalPreviousDuePaisa;
   final int totalAdvanceTakenPaisa;
@@ -338,6 +342,7 @@ class StaffLedgerSummary {
   final String? latestSalaryMonth;
   final String? lastPaidDate;
 
+  bool get isDeleted => deletedAt != null;
   Money get monthlyRate => Money(monthlySalaryPaisa);
   Money get totalPaid => Money(totalPaidPaisa);
   Money get pendingBalance => Money(pendingBalancePaisa);
@@ -349,10 +354,12 @@ class StaffLedgerSummary {
         fullName: j['full_name'] as String,
         phone: j['phone'] as String?,
         designation: j['designation'] as String?,
+        address: j['address'] as String?,
         monthlySalaryPaisa: (j['monthly_salary_paisa'] as num).toInt(),
         joinDate: j['join_date'] as String,
         notes: j['notes'] as String?,
         isActive: j['is_active'] as bool,
+        deletedAt: j['deleted_at'] as String?,
         totalAccruedPaisa: (j['total_accrued_paisa'] as num).toInt(),
         totalPreviousDuePaisa: (j['total_previous_due_paisa'] as num).toInt(),
         totalAdvanceTakenPaisa: (j['total_advance_taken_paisa'] as num).toInt(),
@@ -435,6 +442,7 @@ class WorkLedgerSummary {
     required this.netProfitPaisa,
     this.clientName,
     this.clientPhone,
+    this.clientAddress,
     this.dueDate,
     this.notes,
   });
@@ -444,6 +452,7 @@ class WorkLedgerSummary {
   final String title;
   final String? clientName;
   final String? clientPhone;
+  final String? clientAddress;
   final int contractAmountPaisa;
   final int openingDuePaisa;
   final String workDate;
@@ -471,6 +480,7 @@ class WorkLedgerSummary {
         title: j['title'] as String,
         clientName: j['client_name'] as String?,
         clientPhone: j['client_phone'] as String?,
+        clientAddress: j['client_address'] as String?,
         contractAmountPaisa: (j['contract_amount_paisa'] as num).toInt(),
         openingDuePaisa: (j['opening_due_paisa'] as num).toInt(),
         workDate: j['work_date'] as String,
