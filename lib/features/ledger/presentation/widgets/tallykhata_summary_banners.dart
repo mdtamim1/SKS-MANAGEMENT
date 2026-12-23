@@ -108,6 +108,7 @@ class TallyKhataOverviewWorksBanner extends ConsumerWidget {
                     if (onOpenWorks != null)
                       OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
+                          backgroundColor: SksColors.managerSlate,
                           foregroundColor: Colors.white,
                           side: const BorderSide(color: Colors.white24),
                         ),

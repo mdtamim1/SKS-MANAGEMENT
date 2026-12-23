@@ -576,6 +576,7 @@ class _OwnerManagerPanelView extends ConsumerWidget {
                     ),
                     OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
+                        backgroundColor: SksColors.managerSlate,
                         foregroundColor: const Color(0xFFFFFFFF),
                         side: const BorderSide(color: Color(0x55FFFFFF)),
                       ),
@@ -589,6 +590,7 @@ class _OwnerManagerPanelView extends ConsumerWidget {
                     ),
                     OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
+                        backgroundColor: SksColors.managerSlate,
                         foregroundColor: const Color(0xFFFFFFFF),
                         side: const BorderSide(color: Color(0x55FFFFFF)),
                       ),
@@ -598,6 +600,7 @@ class _OwnerManagerPanelView extends ConsumerWidget {
                     ),
                     OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
+                        backgroundColor: SksColors.managerSlate,
                         foregroundColor: const Color(0xFFFFFFFF),
                         side: const BorderSide(color: Color(0x55FFFFFF)),
                       ),

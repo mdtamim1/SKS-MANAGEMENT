@@ -883,8 +883,9 @@ class _TallyKhataOverviewStrip extends StatelessWidget {
                     ),
                     OutlinedButton(
                       style: OutlinedButton.styleFrom(
+                        backgroundColor: SksColors.managerSlate,
                         foregroundColor: const Color(0xFFFFFFFF),
-                        side: const BorderSide(color: SksColors.borderDark),
+                        side: const BorderSide(color: Color(0x66FFFFFF)),
                       ),
                       onPressed: () =>
                           onSelectSection(_LandingSection.managerPanel),
@@ -892,8 +893,9 @@ class _TallyKhataOverviewStrip extends StatelessWidget {
                     ),
                     OutlinedButton(
                       style: OutlinedButton.styleFrom(
+                        backgroundColor: SksColors.managerSlate,
                         foregroundColor: const Color(0xFFFFFFFF),
-                        side: const BorderSide(color: SksColors.borderDark),
+                        side: const BorderSide(color: Color(0x66FFFFFF)),
                       ),
                       onPressed: () =>
                           onSelectSection(_LandingSection.staffPanel),
