@@ -74,7 +74,8 @@ class _WorkforceLedgerViewState extends ConsumerState<WorkforceLedgerView> {
 
     return Column(
       children: [
-        Padding(
+        Container(
+          width: double.infinity,
           padding: const EdgeInsets.all(14),
           child: Wrap(
             spacing: 12,
@@ -94,7 +95,7 @@ class _WorkforceLedgerViewState extends ConsumerState<WorkforceLedgerView> {
                     ),
                   ),
                   const Text(
-                    'প্রতি মাসের ১ তারিখে নির্ধারিত বেতন যোগ হবে • পে করলে ব্যালেন্স শূন্য হবে',
+                    'Monthly salaries accrue automatically on the 1st • Paying clears pending to zero',
                     style: TextStyle(fontSize: 12, color: SksColors.textSecondary),
                   ),
                 ],
@@ -115,7 +116,7 @@ class _WorkforceLedgerViewState extends ConsumerState<WorkforceLedgerView> {
                       roleType: widget.roleType,
                     ),
                     icon: const Icon(Icons.add, size: 17),
-                    label: Text('+ Add $roleLabel'),
+                    label: Text('Add $roleLabel'),
                   ),
                 ],
               ),
@@ -150,7 +151,7 @@ class _WorkforceLedgerViewState extends ConsumerState<WorkforceLedgerView> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            '"+" বোতামে ক্লিক করে $roleLabel-এর তথ্য ও মাসিক বেতন যোগ করুন।',
+                            'Tap "Add $roleLabel" to add profile details and monthly salary rate.',
                             textAlign: TextAlign.center,
                           ),
                           const SizedBox(height: 14),
@@ -161,7 +162,7 @@ class _WorkforceLedgerViewState extends ConsumerState<WorkforceLedgerView> {
                               roleType: widget.roleType,
                             ),
                             icon: const Icon(Icons.add, size: 17),
-                            label: Text('+ Add First $roleLabel'),
+                            label: Text('Add First $roleLabel'),
                           ),
                         ],
                       ),
@@ -471,7 +472,7 @@ class _PersonKhataPanel extends ConsumerWidget {
                 initialType: 'previous_due',
               ),
               icon: const Icon(Icons.history_outlined, size: 16),
-              label: const Text('+ Previous পাওনা'),
+              label: const Text('Previous Due'),
             ),
             OutlinedButton.icon(
               onPressed: () => showStaffTxnDialog(

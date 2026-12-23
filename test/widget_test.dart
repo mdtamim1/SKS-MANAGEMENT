@@ -57,7 +57,7 @@ void main() {
     await tester.pumpWidget(_wrapTest(const LoginScreen()));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('EN / বাংলা'));
+    await tester.tap(find.text('EN / BN'));
     await tester.pumpAndSettle();
     expect(find.text('সাইন ইন করুন'), findsNWidgets(2));
   });

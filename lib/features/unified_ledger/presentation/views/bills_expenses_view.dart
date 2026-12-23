@@ -44,7 +44,8 @@ class _BillsExpensesViewState extends ConsumerState<BillsExpensesView> {
 
     return Column(
       children: [
-        Padding(
+        Container(
+          width: double.infinity,
           padding: const EdgeInsets.all(14),
           child: Wrap(
             spacing: 10,
@@ -54,12 +55,10 @@ class _BillsExpensesViewState extends ConsumerState<BillsExpensesView> {
             children: [
               SegmentedButton<String>(
                 segments: const [
-                  ButtonSegment(value: 'all', label: Text('All (সব)')),
+                  ButtonSegment(value: 'all', label: Text('All')),
+                  ButtonSegment(value: 'bill', label: Text('Monthly Bills')),
                   ButtonSegment(
-                      value: 'bill', label: Text('Bills (ভাড়া/কারেন্ট/নেট)')),
-                  ButtonSegment(
-                      value: 'expense',
-                      label: Text('Expenses (টেবিল/মনিটর/ক্রয়)')),
+                      value: 'expense', label: Text('Company Expenses')),
                 ],
                 selected: {_sectorFilter},
                 onSelectionChanged: (s) =>
@@ -77,7 +76,7 @@ class _BillsExpensesViewState extends ConsumerState<BillsExpensesView> {
                       owners: owners,
                     ),
                     icon: const Icon(Icons.bolt_outlined, size: 16),
-                    label: const Text('+ Add Bill'),
+                    label: const Text('Add Bill'),
                   ),
                   FilledButton.icon(
                     onPressed: () => showAddBillExpenseDialog(
@@ -87,7 +86,7 @@ class _BillsExpensesViewState extends ConsumerState<BillsExpensesView> {
                       owners: owners,
                     ),
                     icon: const Icon(Icons.shopping_bag_outlined, size: 16),
-                    label: const Text('+ Add Expense'),
+                    label: const Text('Add Expense'),
                   ),
                 ],
               ),
@@ -103,9 +102,9 @@ class _BillsExpensesViewState extends ConsumerState<BillsExpensesView> {
             spacing: 12,
             runSpacing: 8,
             children: [
-              _SectorStat('SECTOR A: MONTHLY BILLS (বিদ্যুৎ/ভাড়া/নেট)',
+              _SectorStat('SECTOR A: MONTHLY BILLS',
                   Money(billsTotal), SksColors.warning),
-              _SectorStat('SECTOR B: COMPANY EXPENSES (ক্রয়/সরঞ্জাম)',
+              _SectorStat('SECTOR B: COMPANY EXPENSES',
                   Money(expensesTotal), SksColors.inkNavy),
               _SectorStat(
                 'UNPAID / PREVIOUS DUE',
@@ -146,7 +145,7 @@ class _BillsExpensesViewState extends ConsumerState<BillsExpensesView> {
                           ),
                           const SizedBox(height: 4),
                           const Text(
-                            'মাসিক বিল (কারেন্ট/ভাড়া/নেট) অথবা কোম্পানির কেনাকাটা (টেবিল/মনিটর) যোগ করুন — ড্যাশবোর্ডে সরাসরি লিংক হবে।',
+                            'Track recurring non-refundable monthly bills or company purchases and link directly to Dashboard.',
                             textAlign: TextAlign.center,
                           ),
                         ],

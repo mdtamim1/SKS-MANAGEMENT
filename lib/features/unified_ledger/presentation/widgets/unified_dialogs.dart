@@ -94,17 +94,17 @@ class _PaymentSourceSelector extends StatelessWidget {
         DropdownButtonFormField<String>(
           initialValue: source,
           decoration: const InputDecoration(
-            labelText: 'Pay From (টাকার উৎস)',
+            labelText: 'Pay From',
           ),
           items: [
             const DropdownMenuItem(
               value: 'company_box',
-              child: Text('Company Cash Box (মূলধনের বাক্স)'),
+              child: Text('Company Cash Box'),
             ),
             if (owners.isNotEmpty)
               const DropdownMenuItem(
                 value: 'owner',
-                child: Text('Owner Balance (ওনারের ব্যক্তিগত খাতা)'),
+                child: Text('Owner Balance'),
               ),
           ],
           onChanged: (v) {
@@ -205,7 +205,7 @@ class _AddOwnerDialogState extends State<_AddOwnerDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Add Owner (নতুন ওনার)'),
+      title: const Text('Add Owner'),
       content: SizedBox(
         width: 440,
         child: SingleChildScrollView(
@@ -227,8 +227,8 @@ class _AddOwnerDialogState extends State<_AddOwnerDialog> {
               const SizedBox(height: 10),
               SegmentedButton<bool>(
                 segments: const [
-                  ButtonSegment(value: false, label: Text('Previous পাওনা (+)')),
-                  ButtonSegment(value: true, label: Text('Previous দেনা (−)')),
+                  ButtonSegment(value: false, label: Text('Previous Receivable +')),
+                  ButtonSegment(value: true, label: Text('Previous Payable −')),
                 ],
                 selected: {_openingIsPayable},
                 onSelectionChanged: (s) =>
@@ -368,19 +368,19 @@ class _OwnerTxnDialogState extends State<_OwnerTxnDialog> {
                 items: const [
                   DropdownMenuItem(
                     value: 'deposit',
-                    child: Text('Deposit Money (জমা -> +Company Box)'),
+                    child: Text('Deposit Money'),
                   ),
                   DropdownMenuItem(
                     value: 'withdraw',
-                    child: Text('Withdraw Money (টাকা নিয়েছেন -> −Company Box)'),
+                    child: Text('Withdraw Money'),
                   ),
                   DropdownMenuItem(
                     value: 'previous_receivable',
-                    child: Text('Previous পাওনা (+ Receivable Due)'),
+                    child: Text('Previous Receivable +'),
                   ),
                   DropdownMenuItem(
                     value: 'previous_payable',
-                    child: Text('Previous দেনা (− Payable)'),
+                    child: Text('Previous Payable −'),
                   ),
                 ],
                 onChanged: (v) {
@@ -530,7 +530,7 @@ class _AddStaffDialogState extends State<_AddStaffDialog> {
   Widget build(BuildContext context) {
     final roleLabel = widget.roleType == 'manager' ? 'Manager' : 'Staff';
     return AlertDialog(
-      title: Text('Add $roleLabel (নতুন $roleLabel)'),
+      title: Text('Add $roleLabel'),
       content: SizedBox(
         width: 450,
         child: SingleChildScrollView(
@@ -580,8 +580,8 @@ class _AddStaffDialogState extends State<_AddStaffDialog> {
               const SizedBox(height: 12),
               SegmentedButton<bool>(
                 segments: const [
-                  ButtonSegment(value: false, label: Text('Previous পাওনা (Due)')),
-                  ButtonSegment(value: true, label: Text('Previous দেনা (Adv)')),
+                  ButtonSegment(value: false, label: Text('Previous Due +')),
+                  ButtonSegment(value: true, label: Text('Previous Advance −')),
                 ],
                 selected: {_openingIsAdvance},
                 onSelectionChanged: (s) =>
@@ -804,15 +804,15 @@ class _StaffTxnDialogState extends State<_StaffTxnDialog> {
                 items: const [
                   DropdownMenuItem(
                     value: 'salary_payment',
-                    child: Text('Pay Salary / Clear Balance (বেতন পরিশোধ)'),
+                    child: Text('Pay Salary / Clear Balance'),
                   ),
                   DropdownMenuItem(
                     value: 'previous_due',
-                    child: Text('Add Previous পাওনা (+ Due to Staff/Mgr)'),
+                    child: Text('Add Previous Due +'),
                   ),
                   DropdownMenuItem(
                     value: 'advance_taken',
-                    child: Text('Give Advance / Previous দেনা (−)'),
+                    child: Text('Give Advance −'),
                   ),
                 ],
                 onChanged: (v) {
@@ -898,6 +898,7 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
   final _clientCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   final _contractCtrl = TextEditingController();
+  final _advanceCtrl = TextEditingController();
   final _expenseCtrl = TextEditingController();
   final _prevDueCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
@@ -919,6 +920,7 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
     _clientCtrl.dispose();
     _phoneCtrl.dispose();
     _contractCtrl.dispose();
+    _advanceCtrl.dispose();
     _expenseCtrl.dispose();
     _prevDueCtrl.dispose();
     _notesCtrl.dispose();
@@ -932,9 +934,13 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
       return;
     }
     final contractPaisa = tryParseMoney(_contractCtrl.text).paisa;
+    final advancePaisa = tryParseMoney(_advanceCtrl.text).paisa;
     final expPaisa = tryParseMoney(_expenseCtrl.text).paisa;
     final prevDuePaisa = tryParseMoney(_prevDueCtrl.text).paisa;
-    if (contractPaisa < 0 || expPaisa < 0 || prevDuePaisa < 0) {
+    if (contractPaisa < 0 ||
+        advancePaisa < 0 ||
+        expPaisa < 0 ||
+        prevDuePaisa < 0) {
       setState(() => _error = 'Amounts cannot be negative.');
       return;
     }
@@ -957,6 +963,7 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
             initialExpensePaisa: expPaisa,
             initialExpenseSource: _expSource,
             initialOwnerId: _expSource == 'owner' ? _ownerId : null,
+            clientAdvancePaisa: advancePaisa,
           );
       invalidateAllUnifiedProviders(widget.ref.invalidate);
       if (mounted) Navigator.of(context).pop(true);
@@ -968,11 +975,14 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
   @override
   Widget build(BuildContext context) {
     final contract = tryParseMoney(_contractCtrl.text).paisa;
+    final advance = tryParseMoney(_advanceCtrl.text).paisa;
     final exp = tryParseMoney(_expenseCtrl.text).paisa;
+    final prevDue = tryParseMoney(_prevDueCtrl.text).paisa;
     final profit = contract - exp;
+    final remainingDue = contract + prevDue - advance;
 
     return AlertDialog(
-      title: const Text("New Work (কন্ট্রাক্ট ও কাজের হিসাব)"),
+      title: const Text('New Work'),
       content: SizedBox(
         width: 480,
         child: SingleChildScrollView(
@@ -1024,16 +1034,26 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: TextField(
-                      controller: _expenseCtrl,
+                      controller: _advanceCtrl,
                       onChanged: (_) => setState(() {}),
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       decoration: const InputDecoration(
-                        labelText: 'Initial Expense (৳, Optional)',
+                        labelText: 'Client Advance (৳, Optional)',
                         hintText: '0.00',
                       ),
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _expenseCtrl,
+                onChanged: (_) => setState(() {}),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                  labelText: 'Initial Expense (৳, Optional)',
+                  hintText: '0.00',
+                ),
               ),
               if (exp > 0) ...[
                 const SizedBox(height: 10),
@@ -1057,21 +1077,43 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
                         : SksColors.negative.withValues(alpha: 0.4),
                   ),
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                child: Column(
                   children: [
-                    const Text(
-                      'Auto Net Profit (Contract − Expense)',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Auto Net Profit (Contract − Expense)',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                        ),
+                        Text(
+                          Money(profit).format(showPlusSign: true),
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: profit >= 0 ? SksColors.positive : SksColors.negative,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
                     ),
-                    Text(
-                      Money(profit).format(showPlusSign: true),
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: profit >= 0 ? SksColors.positive : SksColors.negative,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
+                    const SizedBox(height: 4),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Remaining Client Due',
+                          style: TextStyle(fontSize: 11.5),
+                        ),
+                        Text(
+                          Money(remainingDue).format(),
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -1082,9 +1124,10 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
                   Expanded(
                     child: TextField(
                       controller: _prevDueCtrl,
+                      onChanged: (_) => setState(() {}),
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       decoration: const InputDecoration(
-                        labelText: 'Previous Client Due (পূর্বের বকেয়া)',
+                        labelText: 'Previous Client Due (Optional)',
                         hintText: '0.00',
                       ),
                     ),
@@ -1252,15 +1295,15 @@ class _WorkTxnDialogState extends State<_WorkTxnDialog> {
                 items: const [
                   DropdownMenuItem(
                     value: 'work_expense',
-                    child: Text('Work Cost / Expense (কোথায় কত খরচ -> −Profit)'),
+                    child: Text('Work Cost / Expense'),
                   ),
                   DropdownMenuItem(
                     value: 'client_payment',
-                    child: Text('Client Payment Collected (জমা -> +Company Box)'),
+                    child: Text('Client Payment Collected'),
                   ),
                   DropdownMenuItem(
                     value: 'previous_client_due',
-                    child: Text('Previous Due (পূর্বের পাওনা যোগ)'),
+                    child: Text('Previous Client Due +'),
                   ),
                 ],
                 onChanged: (v) {
@@ -1374,9 +1417,9 @@ class _AddBillExpenseDialog extends StatefulWidget {
 
 class _AddBillExpenseDialogState extends State<_AddBillExpenseDialog> {
   static const _billCats = [
-    'Electricity / Current Bill (বিদ্যুৎ)',
-    'House / Office Rent (বাসা/অফিস ভাড়া)',
-    'Internet / WiFi Bill (নেট বিল)',
+    'Electricity / Current Bill',
+    'House / Office Rent',
+    'Internet / WiFi Bill',
     'Water / Gas Bill',
     'Service / Maintenance Bill',
     'Other Monthly Bill',
@@ -1466,9 +1509,7 @@ class _AddBillExpenseDialogState extends State<_AddBillExpenseDialog> {
 
     return AlertDialog(
       title: Text(
-        _sector == 'bill'
-            ? 'Add Monthly Bill (মাসিক বিল)'
-            : 'Add Company Expense (খরচ ও ক্রয়)',
+        _sector == 'bill' ? 'Add Monthly Bill' : 'Add Company Expense',
       ),
       content: SizedBox(
         width: 460,
@@ -1482,11 +1523,11 @@ class _AddBillExpenseDialogState extends State<_AddBillExpenseDialog> {
                 segments: const [
                   ButtonSegment(
                     value: 'bill',
-                    label: Text('Bill (ভাড়া/কারেন্ট/নেট)'),
+                    label: Text('Monthly Bill'),
                   ),
                   ButtonSegment(
                     value: 'expense',
-                    label: Text('Expense (টেবিল/মনিটর/ক্রয়)'),
+                    label: Text('Company Expense'),
                   ),
                 ],
                 selected: {_sector},
@@ -1540,7 +1581,7 @@ class _AddBillExpenseDialogState extends State<_AddBillExpenseDialog> {
               const SizedBox(height: 10),
               SwitchListTile.adaptive(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Paid Now (নগদ পরিশোধ)', style: TextStyle(fontSize: 13.5)),
+                title: const Text('Paid Now', style: TextStyle(fontSize: 13.5)),
                 subtitle: Text(
                   _isPaid
                       ? 'Deducts from Cash Box / Owner now'

@@ -114,10 +114,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get signOutAction => 'Sign Out';
 
   @override
-  String get receivableTag => '+ পাওনা (Receivable)';
+  String get receivableTag => '+ Receivable';
 
   @override
-  String get payableTag => '− দেনা (Payable)';
+  String get payableTag => '- Payable';
 
   @override
   String get adminDirectoryTitle => 'User & Portal Directory';
@@ -196,5 +196,5 @@ class AppLocalizationsEn extends AppLocalizations {
       'Single-Operator TallyKhata Cash Box & Auto-Payroll.';
 
   @override
-  String get languageSwitch => 'EN / বাংলা';
+  String get languageSwitch => 'EN / BN';
 }

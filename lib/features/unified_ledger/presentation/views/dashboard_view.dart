@@ -43,8 +43,6 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
     final periodIncome = _analyticsDays == 7 ? box.income7dPaisa : box.income30dPaisa;
     final periodExpense =
         _analyticsDays == 7 ? box.expense7dPaisa : box.expense30dPaisa;
-    final periodDeposit =
-        _analyticsDays == 7 ? box.deposit7dPaisa : box.deposit30dPaisa;
     final periodNet = periodIncome - periodExpense;
 
     final mergedPositive = box.mergedNetProfitPaisa >= 0;
@@ -63,7 +61,7 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
               child: LinearProgressIndicator(),
             ),
 
-          // 1. Company Capital Cash Box (মূলধনের বাক্স)
+          // 1. Company Capital Cash Box
           Tactile3dCard(
             backgroundColor: SksColors.inkNavy,
             borderColor: SksColors.brass,
@@ -80,7 +78,7 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          'COMPANY CAPITAL BOX • মূলধনের বাক্স (STOCK CASH)',
+                          'COMPANY CAPITAL BOX (STOCK CASH)',
                           style: TextStyle(
                             color: SksColors.brassDark,
                             fontSize: 11,
@@ -118,25 +116,6 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                         FilledButton.icon(
                           style: FilledButton.styleFrom(
                             backgroundColor: SksColors.brass,
-                          ),
-                          onPressed: owners.isEmpty
-                              ? () => widget.onNavigate(1)
-                              : () => showOwnerTxnDialog(
-                                    context,
-                                    ref,
-                                    owner: owners.first,
-                                    initialType: 'deposit',
-                                  ),
-                          icon: const Icon(Icons.add, size: 16),
-                          label: Text(
-                            owners.isEmpty ? 'Add Owner First' : 'Owner Deposit',
-                          ),
-                        ),
-                        OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            backgroundColor: SksColors.managerSlate,
-                            foregroundColor: const Color(0xFFFFFFFF),
-                            side: const BorderSide(color: Color(0x55FFFFFF)),
                           ),
                           onPressed: () => showCreateWorkDialog(
                             context,
@@ -208,7 +187,7 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
               final w = (constraints.maxWidth - (cols - 1) * 12) / cols;
               final cards = [
                 (
-                  'CLIENT RECEIVABLE DUE (বাকি পাওনা)',
+                  'CLIENT RECEIVABLE DUE',
                   box.clientDueTotal.format(),
                   box.clientDueTotalPaisa > 0
                       ? SksColors.warning
@@ -216,7 +195,7 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                   () => widget.onNavigate(4),
                 ),
                 (
-                  'PENDING SALARIES & UNPAID BILLS (দেনা)',
+                  'PENDING SALARIES & UNPAID BILLS',
                   box.payableDueTotal.format(),
                   box.totalPayableDuePaisa > 0
                       ? SksColors.negative
@@ -230,9 +209,7 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                   () => widget.onNavigate(5),
                 ),
                 (
-                  mergedPositive
-                      ? 'OVERALL NET PROFIT (+লাভ)'
-                      : 'OVERALL NET LOSS (−লস)',
+                  mergedPositive ? 'OVERALL NET PROFIT' : 'OVERALL NET LOSS',
                   box.mergedNetProfit.format(showPlusSign: true),
                   mergedPositive ? SksColors.positive : SksColors.negative,
                   () => widget.onNavigate(4),
@@ -287,7 +264,7 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
 
           const SizedBox(height: 16),
 
-          // 3. Invest vs Profit Linked Merge Card (ইনভেস্ট + প্রফিট মার্জ)
+          // 3. Invest vs Profit Linked Merge Card
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -301,7 +278,7 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'INVEST VS PROFIT MERGE • খরচ ও প্রফিট লিংকড হিসাব',
+                          'INVEST VS PROFIT MERGE',
                           style: Theme.of(context).textTheme.titleSmall?.copyWith(
                                 fontWeight: FontWeight.w700,
                               ),
@@ -321,7 +298,7 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                           SizedBox(
                             width: colW,
                             child: _MergeBox(
-                              title: '1. INVEST & COMPANY COSTS (খরচ খাতা)',
+                              title: '1. INVEST & COMPANY COSTS',
                               amount: box.totalCompanyInvest,
                               color: SksColors.warning,
                               bg: SksColors.warningBg,
@@ -332,7 +309,7 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                           SizedBox(
                             width: colW,
                             child: _MergeBox(
-                              title: "2. WORK'S PROFIT LEDGER (কাজের প্রফিট)",
+                              title: "2. WORK'S PROFIT LEDGER",
                               amount: box.totalWorkProfit,
                               color: box.totalWorkProfitPaisa >= 0
                                   ? SksColors.positive
@@ -348,8 +325,8 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                             width: colW,
                             child: _MergeBox(
                               title: mergedPositive
-                                  ? '3. MERGED NET PROFIT (প্রফিট − খরচ)'
-                                  : '3. MERGED NET LOSS (ঘাটতি / লস)',
+                                  ? '3. MERGED NET PROFIT'
+                                  : '3. MERGED NET LOSS',
                               amount: box.mergedNetProfit,
                               showPlusSign: true,
                               color: mergedPositive
@@ -397,7 +374,7 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                                 ?.copyWith(fontWeight: FontWeight.w700),
                           ),
                           const Text(
-                            '৭ দিন এবং ১ মাসের আয় ও ব্যয়ের তুলনামূলক চার্ট',
+                            'Daily cash inflow vs company expenses & salaries',
                             style: TextStyle(
                               fontSize: 12,
                               color: SksColors.textSecondary,
@@ -407,8 +384,8 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                       ),
                       SegmentedButton<int>(
                         segments: const [
-                          ButtonSegment(value: 7, label: Text('7 Days (৭ দিন)')),
-                          ButtonSegment(value: 30, label: Text('1 Month (১ মাস)')),
+                          ButtonSegment(value: 7, label: Text('7 Days')),
+                          ButtonSegment(value: 30, label: Text('1 Month')),
                         ],
                         selected: {_analyticsDays},
                         onSelectionChanged: (s) =>
@@ -430,11 +407,6 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                         'Total Expense',
                         Money(periodExpense).format(),
                         SksColors.negative,
-                      ),
-                      _StatPill(
-                        'Owner Deposits',
-                        Money(periodDeposit).format(),
-                        SksColors.inkNavy,
                       ),
                       _StatPill(
                         'Period Net',

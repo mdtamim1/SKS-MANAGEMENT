@@ -296,13 +296,13 @@ abstract class AppLocalizations {
   /// No description provided for @receivableTag.
   ///
   /// In en, this message translates to:
-  /// **'+ পাওনা (Receivable)'**
+  /// **'+ Receivable'**
   String get receivableTag;
 
   /// No description provided for @payableTag.
   ///
   /// In en, this message translates to:
-  /// **'− দেনা (Payable)'**
+  /// **'- Payable'**
   String get payableTag;
 
   /// No description provided for @adminDirectoryTitle.
@@ -458,7 +458,7 @@ abstract class AppLocalizations {
   /// No description provided for @languageSwitch.
   ///
   /// In en, this message translates to:
-  /// **'EN / বাংলা'**
+  /// **'EN / BN'**
   String get languageSwitch;
 }
 

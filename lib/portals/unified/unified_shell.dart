@@ -406,7 +406,7 @@ class _UnifiedMainShellState extends ConsumerState<UnifiedMainShell> {
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
             onPressed: () => ref.read(localeProvider.notifier).toggle(),
-            child: Text(compactBar ? 'EN/বাং' : l10n.languageSwitch),
+            child: Text(compactBar ? 'EN/BN' : l10n.languageSwitch),
           ),
           const SizedBox(width: 6),
           IconButton(

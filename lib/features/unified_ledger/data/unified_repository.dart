@@ -228,6 +228,7 @@ class UnifiedRepository {
     String? initialExpenseTitle,
     String initialExpenseSource = 'company_box',
     String? initialOwnerId,
+    int clientAdvancePaisa = 0,
   }) async {
     await _client.rpc(
       'ul_create_work',
@@ -244,6 +245,7 @@ class UnifiedRepository {
         'p_initial_expense_title': initialExpenseTitle,
         'p_initial_expense_source': initialExpenseSource,
         'p_initial_owner_id': initialOwnerId,
+        'p_client_advance_paisa': clientAdvancePaisa,
       },
     );
   }

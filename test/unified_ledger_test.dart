@@ -93,7 +93,7 @@ void main() {
         const BillExpenseRecord(
           id: 'b-1',
           sector: 'bill',
-          category: 'Electricity / Current Bill (বিদ্যুৎ)',
+          category: 'Electricity / Current Bill',
           title: 'Dec DESCO Bill',
           amountPaisa: 400000,
           txDate: '2026-12-23',
@@ -159,14 +159,15 @@ void main() {
       // Dashboard Cash Box = ৳0.00 & Invest (10k) vs Profit (15k) => Merge (+5k)
       expect(find.text('৳0.00'), findsWidgets);
       expect(find.text('+৳5,000.00'), findsNWidgets(2));
-      expect(find.text('7 Days (৭ দিন)'), findsOneWidget);
-      expect(find.text('1 Month (১ মাস)'), findsOneWidget);
+      expect(find.text('7 Days'), findsOneWidget);
+      expect(find.text('1 Month'), findsOneWidget);
 
-      // Empty Owner page with + Add Owner
+      // Empty Owner page with Add Owner
       await tester.tap(find.text('Owner'));
       await tester.pumpAndSettle();
+      expect(find.text('OVERALL OWNERS BALANCE (0)'), findsOneWidget);
       expect(find.text('No Owners Added Yet'), findsOneWidget);
-      expect(find.text('+ Add First Owner'), findsOneWidget);
+      expect(find.text('Add First Owner'), findsOneWidget);
 
       // Empty Manager & Staff pages with Sync 1st-of-Month
       await tester.tap(find.text('Manager'));

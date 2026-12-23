@@ -33,7 +33,8 @@ class _OwnersViewState extends ConsumerState<OwnersView> {
 
     return Column(
       children: [
-        Padding(
+        Container(
+          width: double.infinity,
           padding: const EdgeInsets.all(14),
           child: Wrap(
             spacing: 12,
@@ -41,27 +42,53 @@ class _OwnersViewState extends ConsumerState<OwnersView> {
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'OWNERS LEDGER (${owners.length}) • Total Balance: ${Money(totalBalance).format(showPlusSign: true)}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      fontFeatures: [FontFeature.tabularFigures()],
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: totalBalance >= 0
+                      ? SksColors.positiveBg
+                      : SksColors.negativeBg,
+                  borderRadius: BorderRadius.circular(SksSpacing.radiusMd),
+                  border: Border.all(
+                    color: (totalBalance >= 0
+                            ? SksColors.positive
+                            : SksColors.negative)
+                        .withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'OVERALL OWNERS BALANCE (${owners.length})',
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: SksColors.textMuted,
+                        letterSpacing: 0.5,
+                      ),
                     ),
-                  ),
-                  const Text(
-                    'ওনারের জমা, উত্তোলন এবং পূর্বের পাওনা/দেনার খাতা',
-                    style: TextStyle(fontSize: 12, color: SksColors.textSecondary),
-                  ),
-                ],
+                    const SizedBox(height: 2),
+                    Text(
+                      Money(totalBalance).format(showPlusSign: true),
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                        color: totalBalance >= 0
+                            ? SksColors.positive
+                            : SksColors.negative,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
               ),
               FilledButton.icon(
                 onPressed: () => showAddOwnerDialog(context, ref),
                 icon: const Icon(Icons.add, size: 17),
-                label: const Text('+ Add Owner'),
+                label: const Text('Add Owner'),
               ),
             ],
           ),
@@ -89,14 +116,14 @@ class _OwnersViewState extends ConsumerState<OwnersView> {
                           ),
                           const SizedBox(height: 4),
                           const Text(
-                            'প্রথমে এই পেজ খালি থাকবে। "+" বোতামে ক্লিক করে ওনার যোগ করুন।',
+                            'Tap "Add Owner" to add an owner ledger and track their balance.',
                             textAlign: TextAlign.center,
                           ),
                           const SizedBox(height: 14),
                           FilledButton.icon(
                             onPressed: () => showAddOwnerDialog(context, ref),
                             icon: const Icon(Icons.add, size: 17),
-                            label: const Text('+ Add First Owner'),
+                            label: const Text('Add First Owner'),
                           ),
                         ],
                       ),
@@ -354,7 +381,7 @@ class _OwnerKhataPanel extends ConsumerWidget {
         ),
         const SizedBox(height: 16),
         Text(
-          'খরচার খাতা / TRANSACTION HISTORY (${txns.length})',
+          'TRANSACTION HISTORY (${txns.length})',
           style: const TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w700,

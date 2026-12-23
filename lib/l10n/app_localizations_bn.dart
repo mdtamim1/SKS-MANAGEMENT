@@ -154,7 +154,7 @@ class AppLocalizationsBn extends AppLocalizations {
   String get navStaff => 'স্টাফ';
 
   @override
-  String get navWorkIncome => 'কাজসমূহ (Work\'s)';
+  String get navWorkIncome => 'কাজসমূহ';
 
   @override
   String get navWorkExpenses => 'বিল ও খরচ';
@@ -197,5 +197,5 @@ class AppLocalizationsBn extends AppLocalizations {
       'সিঙ্গেল-অপারেটর ট্যালি-খাতা ক্যাশ বাক্স ও অটো বেতন সিস্টেম।';
 
   @override
-  String get languageSwitch => 'EN / বাংলা';
+  String get languageSwitch => 'EN / BN';
 }

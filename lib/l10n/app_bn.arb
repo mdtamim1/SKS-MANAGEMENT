@@ -46,7 +46,7 @@
   "navOwners": "ওনার",
   "navManagers": "ম্যানেজার",
   "navStaff": "স্টাফ",
-  "navWorkIncome": "কাজসমূহ (Work's)",
+  "navWorkIncome": "কাজসমূহ",
   "navWorkExpenses": "বিল ও খরচ",
   "navWallets": "মূলধন বাক্স",
   "navPayroll": "বেতন খাতা",
@@ -60,5 +60,5 @@
   "pendingSalaryLabel": "পেন্ডিং ব্যালেন্স",
   "paidSalaryLabel": "মোট পরিশোধ",
   "phaseNoticeBody": "সিঙ্গেল-অপারেটর ট্যালি-খাতা ক্যাশ বাক্স ও অটো বেতন সিস্টেম।",
-  "languageSwitch": "EN / বাংলা"
+  "languageSwitch": "EN / BN"
 }

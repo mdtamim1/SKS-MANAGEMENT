@@ -33,8 +33,8 @@
   "syncSyncing": "Syncing...",
   "syncOffline": "Offline",
   "signOutAction": "Sign Out",
-  "receivableTag": "+ পাওনা (Receivable)",
-  "payableTag": "− দেনা (Payable)",
+  "receivableTag": "+ Receivable",
+  "payableTag": "- Payable",
   "adminDirectoryTitle": "User & Portal Directory",
   "adminSessionsTitle": "Live Device Sessions Monitor",
   "adminCreateUser": "+ Create User",
@@ -60,5 +60,5 @@
   "pendingSalaryLabel": "Pending Balance",
   "paidSalaryLabel": "Total Paid",
   "phaseNoticeBody": "Single-Operator TallyKhata Cash Box & Auto-Payroll.",
-  "languageSwitch": "EN / বাংলা"
+  "languageSwitch": "EN / BN"
 }

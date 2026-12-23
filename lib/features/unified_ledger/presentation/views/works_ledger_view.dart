@@ -108,7 +108,7 @@ class _WorksLedgerViewState extends ConsumerState<WorksLedgerView> {
                 onPressed: () =>
                     showCreateWorkDialog(context, ref, owners: owners),
                 icon: const Icon(Icons.add, size: 17),
-                label: const Text('+ Add Work'),
+                label: const Text('Add Work'),
               ),
             ],
           ),
@@ -163,7 +163,7 @@ class _WorksLedgerViewState extends ConsumerState<WorksLedgerView> {
                           ),
                           const SizedBox(height: 4),
                           const Text(
-                            'কন্ট্রাক্ট অ্যামাউন্ট ও খরচ লিখে নতুন কাজ শুরু করুন — প্রফিট অটো হিসাব হবে।',
+                            'Enter a contract amount, optional client advance, and expenses to auto-calculate net profit.',
                             textAlign: TextAlign.center,
                           ),
                           const SizedBox(height: 14),
@@ -174,7 +174,7 @@ class _WorksLedgerViewState extends ConsumerState<WorksLedgerView> {
                               owners: owners,
                             ),
                             icon: const Icon(Icons.add, size: 17),
-                            label: const Text('+ Add First Work'),
+                            label: const Text('Add First Work'),
                           ),
                         ],
                       ),
