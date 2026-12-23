@@ -1,19 +1,13 @@
-import 'package:flutter/foundation.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
-import '../../admin/presentation/admin_control_center.dart';
-import '../../portals/auth/portal_selector_screen.dart';
-import '../../portals/manager/manager_shell.dart';
-import '../../portals/owner/owner_shell.dart';
-import '../../portals/staff/staff_shell.dart';
+import '../../portals/auth/login_screen.dart';
+import '../../portals/unified/unified_shell.dart';
 import '../../shared/widgets/portal_guard_screens.dart';
 import '../../shared/widgets/sks_logo.dart';
 import '../auth/auth_controller.dart';
 import '../auth/auth_models.dart';
-import 'browser_guard_stub.dart'
-    if (dart.library.js_interop) 'browser_guard_web.dart';
 
 class _WebRouterNotifier extends ChangeNotifier {
   _WebRouterNotifier(Ref ref) {
@@ -29,36 +23,19 @@ final webRouterProvider = Provider<GoRouter>((ref) {
     initialLocation: '/splash',
     refreshListenable: notifier,
     redirect: (context, state) {
-      final width = MediaQuery.sizeOf(context).width;
-      if (kIsWeb && isPhoneWebBrowser(width)) {
-        return state.matchedLocation == '/use-android' ? null : '/use-android';
-      }
-
       final auth = ref.read(authControllerProvider);
       final loc = state.matchedLocation;
 
       return switch (auth) {
         AuthLoading() => loc == '/splash' ? null : '/splash',
-        AuthSignedOut() => loc == '/auth' ? null : '/auth',
+        AuthSignedOut() => loc == '/login' ? null : '/login',
         AuthWrongPortal() => loc == '/wrong-portal' ? null : '/wrong-portal',
         AuthDisplaced() => loc == '/displaced' ? null : '/displaced',
-        AuthMfaRequired() => loc == '/mfa' ? null : '/mfa',
-        AuthAuthenticated(:final profile, :final aal) => switch (profile.role) {
-          AppRole.superAdmin =>
-            (kIsWeb && aal == 'aal2')
-                ? (loc.startsWith('/admin') ? null : '/admin')
-                : '/mfa',
-          AppRole.owner => loc.startsWith('/owner') ? null : '/owner',
-          AppRole.manager => loc.startsWith('/manager') ? null : '/manager',
-          AppRole.staff => loc.startsWith('/staff') ? null : '/staff',
-        },
+        AuthMfaRequired() => loc == '/login' ? null : '/login',
+        AuthAuthenticated() => loc == '/' ? null : '/',
       };
     },
     routes: [
-      GoRoute(
-        path: '/use-android',
-        builder: (context, state) => const UseAndroidAppScreen(),
-      ),
       GoRoute(
         path: '/splash',
         builder: (context, state) => const Scaffold(
@@ -66,15 +43,11 @@ final webRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
-        path: '/auth',
+        path: '/login',
         builder: (context, state) {
           final auth = ref.watch(authControllerProvider);
-          final out = auth is AuthSignedOut ? auth : null;
-          return PortalSelectorScreen(
-            allowSuperAdminPortal: kIsWeb,
-            initialPortal: out?.selectedPortal,
-            errorMessage: out?.errorMessage,
-          );
+          final err = auth is AuthSignedOut ? auth.errorMessage : null;
+          return LoginScreen(errorMessage: err);
         },
       ),
       GoRoute(
@@ -85,7 +58,7 @@ final webRouterProvider = Provider<GoRouter>((ref) {
             state: auth is AuthWrongPortal
                 ? auth
                 : const AuthWrongPortal(
-                    attemptedPortal: AppRole.superAdmin,
+                    attemptedPortal: AppRole.owner,
                     actualRole: AppRole.staff,
                   ),
           );
@@ -108,48 +81,10 @@ final webRouterProvider = Provider<GoRouter>((ref) {
         },
       ),
       GoRoute(
-        path: '/mfa',
-        builder: (context, state) {
-          final auth = ref.watch(authControllerProvider);
-          return MfaGateScreen(
-            state: auth is AuthMfaRequired
-                ? auth
-                : const AuthMfaRequired(needsEnrollment: false),
-          );
-        },
-      ),
-      GoRoute(
-        path: '/admin',
-        builder: (context, state) {
-          final auth = ref.watch(authControllerProvider);
-          if (!kIsWeb ||
-              auth is! AuthAuthenticated ||
-              auth.profile.role != AppRole.superAdmin ||
-              auth.aal != 'aal2') {
-            return const UseAndroidAppScreen();
-          }
-          return AdminControlCenter(auth: auth);
-        },
-      ),
-      GoRoute(
-        path: '/owner',
+        path: '/',
         builder: (context, state) {
           final auth = ref.watch(authControllerProvider) as AuthAuthenticated;
-          return OwnerShell(auth: auth);
-        },
-      ),
-      GoRoute(
-        path: '/manager',
-        builder: (context, state) {
-          final auth = ref.watch(authControllerProvider) as AuthAuthenticated;
-          return ManagerShell(auth: auth);
-        },
-      ),
-      GoRoute(
-        path: '/staff',
-        builder: (context, state) {
-          final auth = ref.watch(authControllerProvider) as AuthAuthenticated;
-          return StaffShell(auth: auth);
+          return UnifiedMainShell(auth: auth);
         },
       ),
     ],

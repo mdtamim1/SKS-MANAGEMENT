@@ -1,12 +1,12 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:sks_management/core/auth/auth_controller.dart';
 import 'package:sks_management/core/auth/auth_models.dart';
 import 'package:sks_management/core/theme/sks_theme.dart';
 import 'package:sks_management/l10n/app_localizations.dart';
-import 'package:sks_management/portals/auth/portal_selector_screen.dart';
+import 'package:sks_management/portals/auth/login_screen.dart';
 import 'package:sks_management/shared/widgets/portal_guard_screens.dart';
 
 class _FakeSignedOutAuth extends AuthController {
@@ -19,74 +19,47 @@ Widget _wrapTest(Widget child) {
     overrides: [
       authControllerProvider.overrideWith(_FakeSignedOutAuth.new),
     ],
-    child: MaterialApp(
-      theme: SksTheme.light(),
-      locale: const Locale('en'),
-      supportedLocales: const [Locale('en'), Locale('bn')],
-      localizationsDelegates: const [
-        AppLocalizations.delegate,
-        ...GlobalMaterialLocalizations.delegates,
-      ],
-      home: child,
+    child: Consumer(
+      builder: (context, ref, _) => MaterialApp(
+        theme: SksTheme.light(),
+        locale: ref.watch(localeProvider),
+        supportedLocales: const [Locale('en'), Locale('bn')],
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        home: child,
+      ),
     ),
   );
 }
 
 void main() {
-  testWidgets('Mobile portal selector hides Super Admin portal', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(390, 884));
+  testWidgets('Mobile LoginScreen shows only single Login form without sign-up or portal split', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
-    await tester.pumpWidget(
-      _wrapTest(const PortalSelectorScreen(allowSuperAdminPortal: false)),
-    );
+    await tester.pumpWidget(_wrapTest(const LoginScreen()));
     await tester.pumpAndSettle();
 
-    expect(find.text('Owner Portal'), findsNWidgets(2));
-    expect(find.text('Manager Portal'), findsOneWidget);
-    expect(find.text('Staff Portal'), findsOneWidget);
+    expect(find.text('Work Email'), findsOneWidget);
+    expect(find.text('Password'), findsOneWidget);
+    expect(find.text('Sign In'), findsNWidgets(2));
+    expect(find.text('Sign Up'), findsNothing);
+    expect(find.text('Owner Portal'), findsNothing);
     expect(find.text('Super Admin Control Center'), findsNothing);
   });
 
-  testWidgets('Web portal selector exposes Super Admin Control Center without overflow', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(420, 900));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-
-    await tester.pumpWidget(
-      _wrapTest(const PortalSelectorScreen(allowSuperAdminPortal: true)),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Owner Portal'), findsNWidgets(2));
-    expect(find.text('Manager Portal'), findsOneWidget);
-    expect(find.text('Staff Portal'), findsOneWidget);
-    expect(find.text('Super Admin Control Center'), findsOneWidget);
-
-    await tester.ensureVisible(find.text('Super Admin Control Center'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Super Admin Control Center'));
-    await tester.pumpAndSettle();
-    expect(find.text('Super Admin Control Center'), findsNWidgets(2));
-  });
-
-  testWidgets('Desktop Dashboard opens first with Left Sidebar Panel Modules', (tester) async {
+  testWidgets('Desktop LoginScreen toggles EN/বাংলা smoothly without overflow', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1440, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
-    await tester.pumpWidget(
-      _wrapTest(const PortalSelectorScreen(allowSuperAdminPortal: true)),
-    );
+    await tester.pumpWidget(_wrapTest(const LoginScreen()));
     await tester.pumpAndSettle();
 
-    expect(find.text('TALLYKHATA BUSINESS DASHBOARD'), findsOneWidget);
-    expect(find.text('Owner Panel'), findsNWidgets(2));
-    expect(find.text('Manager Panel'), findsNWidgets(2));
-    expect(find.text('Staff Panel'), findsNWidgets(2));
-
-    await tester.tap(find.text('Manager Panel').first);
+    await tester.tap(find.text('EN / বাংলা'));
     await tester.pumpAndSettle();
-    expect(find.text('MANAGER PANEL'), findsOneWidget);
-    expect(find.text('Manager Portal'), findsOneWidget);
+    expect(find.text('সাইন ইন করুন'), findsNWidgets(2));
   });
 
   testWidgets('DisplacedSessionScreen renders displacement reason and sign in CTA', (tester) async {

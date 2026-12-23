@@ -144,25 +144,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get navOverview => 'Dashboard';
 
   @override
-  String get navOwners => 'Owners';
+  String get navOwners => 'Owner';
 
   @override
-  String get navManagers => 'Managers';
+  String get navManagers => 'Manager';
 
   @override
-  String get navStaff => 'Staff / Employees';
+  String get navStaff => 'Staff';
 
   @override
-  String get navWorkIncome => 'Our Works & Income';
+  String get navWorkIncome => 'Work\'s';
 
   @override
-  String get navWorkExpenses => 'Work Expenses & Investments';
+  String get navWorkExpenses => 'Bill & Expenses';
 
   @override
-  String get navWallets => 'Wallets & Cash';
+  String get navWallets => 'Cash Box';
 
   @override
-  String get navPayroll => 'Payroll & Drawings';
+  String get navPayroll => 'Payroll';
 
   @override
   String get navNotifications => 'Notifications';
@@ -177,23 +177,23 @@ class AppLocalizationsEn extends AppLocalizations {
   String get navUsers => 'User & Role Directory';
 
   @override
-  String get panelOwner => 'Owner Panel';
+  String get panelOwner => 'Owner';
 
   @override
-  String get panelManager => 'Manager Panel';
+  String get panelManager => 'Manager';
 
   @override
-  String get panelStaff => 'Staff Panel';
+  String get panelStaff => 'Staff';
 
   @override
-  String get pendingSalaryLabel => 'Pending Salary';
+  String get pendingSalaryLabel => 'Pending Balance';
 
   @override
-  String get paidSalaryLabel => 'Paid Salary';
+  String get paidSalaryLabel => 'Total Paid';
 
   @override
   String get phaseNoticeBody =>
-      'TallyKhata Work Bites & Automated Payroll active.';
+      'Single-Operator TallyKhata Cash Box & Auto-Payroll.';
 
   @override
   String get languageSwitch => 'EN / বাংলা';

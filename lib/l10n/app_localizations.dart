@@ -356,43 +356,43 @@ abstract class AppLocalizations {
   /// No description provided for @navOwners.
   ///
   /// In en, this message translates to:
-  /// **'Owners'**
+  /// **'Owner'**
   String get navOwners;
 
   /// No description provided for @navManagers.
   ///
   /// In en, this message translates to:
-  /// **'Managers'**
+  /// **'Manager'**
   String get navManagers;
 
   /// No description provided for @navStaff.
   ///
   /// In en, this message translates to:
-  /// **'Staff / Employees'**
+  /// **'Staff'**
   String get navStaff;
 
   /// No description provided for @navWorkIncome.
   ///
   /// In en, this message translates to:
-  /// **'Our Works & Income'**
+  /// **'Work\'s'**
   String get navWorkIncome;
 
   /// No description provided for @navWorkExpenses.
   ///
   /// In en, this message translates to:
-  /// **'Work Expenses & Investments'**
+  /// **'Bill & Expenses'**
   String get navWorkExpenses;
 
   /// No description provided for @navWallets.
   ///
   /// In en, this message translates to:
-  /// **'Wallets & Cash'**
+  /// **'Cash Box'**
   String get navWallets;
 
   /// No description provided for @navPayroll.
   ///
   /// In en, this message translates to:
-  /// **'Payroll & Drawings'**
+  /// **'Payroll'**
   String get navPayroll;
 
   /// No description provided for @navNotifications.
@@ -422,37 +422,37 @@ abstract class AppLocalizations {
   /// No description provided for @panelOwner.
   ///
   /// In en, this message translates to:
-  /// **'Owner Panel'**
+  /// **'Owner'**
   String get panelOwner;
 
   /// No description provided for @panelManager.
   ///
   /// In en, this message translates to:
-  /// **'Manager Panel'**
+  /// **'Manager'**
   String get panelManager;
 
   /// No description provided for @panelStaff.
   ///
   /// In en, this message translates to:
-  /// **'Staff Panel'**
+  /// **'Staff'**
   String get panelStaff;
 
   /// No description provided for @pendingSalaryLabel.
   ///
   /// In en, this message translates to:
-  /// **'Pending Salary'**
+  /// **'Pending Balance'**
   String get pendingSalaryLabel;
 
   /// No description provided for @paidSalaryLabel.
   ///
   /// In en, this message translates to:
-  /// **'Paid Salary'**
+  /// **'Total Paid'**
   String get paidSalaryLabel;
 
   /// No description provided for @phaseNoticeBody.
   ///
   /// In en, this message translates to:
-  /// **'TallyKhata Work Bites & Automated Payroll active.'**
+  /// **'Single-Operator TallyKhata Cash Box & Auto-Payroll.'**
   String get phaseNoticeBody;
 
   /// No description provided for @languageSwitch.

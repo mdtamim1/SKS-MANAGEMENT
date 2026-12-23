@@ -151,19 +151,19 @@ class AppLocalizationsBn extends AppLocalizations {
   String get navManagers => 'ম্যানেজার';
 
   @override
-  String get navStaff => 'স্টাফ / এমপ্লয়ি';
+  String get navStaff => 'স্টাফ';
 
   @override
-  String get navWorkIncome => 'আমাদের কাজ ও ইনকাম';
+  String get navWorkIncome => 'কাজসমূহ (Work\'s)';
 
   @override
-  String get navWorkExpenses => 'কাজে ব্যয় ও ইনভেস্ট';
+  String get navWorkExpenses => 'বিল ও খরচ';
 
   @override
-  String get navWallets => 'ওয়ালেট ও ক্যাশ';
+  String get navWallets => 'মূলধন বাক্স';
 
   @override
-  String get navPayroll => 'বেতন ও উত্তোলন';
+  String get navPayroll => 'বেতন খাতা';
 
   @override
   String get navNotifications => 'নোটিফিকেশন';
@@ -178,23 +178,23 @@ class AppLocalizationsBn extends AppLocalizations {
   String get navUsers => 'ইউজার ও রোল ডিরেক্টরি';
 
   @override
-  String get panelOwner => 'ওনার প্যানেল';
+  String get panelOwner => 'ওনার';
 
   @override
-  String get panelManager => 'ম্যানেজার প্যানেল';
+  String get panelManager => 'ম্যানেজার';
 
   @override
-  String get panelStaff => 'স্টাফ প্যানেল';
+  String get panelStaff => 'স্টাফ';
 
   @override
-  String get pendingSalaryLabel => 'পেন্ডিং বেতন';
+  String get pendingSalaryLabel => 'পেন্ডিং ব্যালেন্স';
 
   @override
-  String get paidSalaryLabel => 'পরিশোধিত বেতন';
+  String get paidSalaryLabel => 'মোট পরিশোধ';
 
   @override
   String get phaseNoticeBody =>
-      'ট্যালি-খাতা ওয়ার্ক বাইটস ও অটো বেতন সিস্টেম সক্রিয়।';
+      'সিঙ্গেল-অপারেটর ট্যালি-খাতা ক্যাশ বাক্স ও অটো বেতন সিস্টেম।';
 
   @override
   String get languageSwitch => 'EN / বাংলা';

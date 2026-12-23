@@ -1,0 +1,717 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../../core/money/money.dart';
+import '../../../../core/theme/sks_tokens.dart';
+import '../../domain/unified_models.dart';
+import '../unified_providers.dart';
+import '../widgets/unified_dialogs.dart';
+
+class WorksLedgerView extends ConsumerStatefulWidget {
+  const WorksLedgerView({super.key});
+
+  @override
+  ConsumerState<WorksLedgerView> createState() => _WorksLedgerViewState();
+}
+
+class _WorksLedgerViewState extends ConsumerState<WorksLedgerView> {
+  final _searchCtrl = TextEditingController();
+  String _statusFilter = 'all';
+  String? _selectedWorkId;
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final worksAsync = ref.watch(worksSummariesProvider);
+    final allWorks = worksAsync.asData?.value ?? const <WorkLedgerSummary>[];
+    final owners =
+        ref.watch(ownerSummariesProvider).asData?.value ??
+            const <OwnerLedgerSummary>[];
+
+    final q = _searchCtrl.text.trim().toLowerCase();
+    final filtered = allWorks.where((w) {
+      if (_statusFilter != 'all' && w.status != _statusFilter) return false;
+      if (q.isNotEmpty &&
+          !w.title.toLowerCase().contains(q) &&
+          !(w.clientName?.toLowerCase().contains(q) ?? false) &&
+          !w.workCode.toLowerCase().contains(q)) {
+        return false;
+      }
+      return true;
+    }).toList();
+
+    final selected = filtered.isEmpty
+        ? null
+        : filtered.firstWhere(
+            (w) => w.id == _selectedWorkId,
+            orElse: () => filtered.first,
+          );
+
+    final totalContract =
+        allWorks.fold<int>(0, (s, w) => s + w.contractAmountPaisa);
+    final totalCost = allWorks.fold<int>(0, (s, w) => s + w.totalExpensePaisa);
+    final totalProfit = allWorks.fold<int>(0, (s, w) => s + w.netProfitPaisa);
+    final totalDue = allWorks.fold<int>(
+      0,
+      (s, w) => s + (w.clientDuePaisa > 0 ? w.clientDuePaisa : 0),
+    );
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(14),
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 220,
+                    child: TextField(
+                      controller: _searchCtrl,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        prefixIcon: Icon(Icons.search, size: 18),
+                        hintText: "Search work's / client...",
+                      ),
+                    ),
+                  ),
+                  DropdownButton<String>(
+                    value: _statusFilter,
+                    items: const [
+                      DropdownMenuItem(value: 'all', child: Text('All Status')),
+                      DropdownMenuItem(value: 'active', child: Text('Active')),
+                      DropdownMenuItem(
+                        value: 'completed',
+                        child: Text('Completed'),
+                      ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _statusFilter = v);
+                    },
+                  ),
+                ],
+              ),
+              FilledButton.icon(
+                onPressed: () =>
+                    showCreateWorkDialog(context, ref, owners: owners),
+                icon: const Icon(Icons.add, size: 17),
+                label: const Text('+ Add Work'),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          color: SksColors.surfaceAlt,
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            children: [
+              _TopSummaryChip('WORKS', '${allWorks.length}', SksColors.inkNavy),
+              _TopSummaryChip(
+                  'CONTRACT', Money(totalContract).format(), SksColors.inkNavy),
+              _TopSummaryChip(
+                  'WORK COST', Money(totalCost).format(), SksColors.warning),
+              _TopSummaryChip(
+                'NET PROFIT',
+                Money(totalProfit).format(showPlusSign: true),
+                totalProfit >= 0 ? SksColors.positive : SksColors.negative,
+              ),
+              _TopSummaryChip(
+                'CLIENT DUE',
+                Money(totalDue).format(),
+                totalDue > 0 ? SksColors.warning : SksColors.positive,
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        if (worksAsync.isLoading) const LinearProgressIndicator(),
+        Expanded(
+          child: filtered.isEmpty && !worksAsync.isLoading
+              ? Center(
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.work_outline,
+                              size: 40, color: SksColors.brass),
+                          const SizedBox(height: 10),
+                          const Text(
+                            "No Work's Found",
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 16,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'কন্ট্রাক্ট অ্যামাউন্ট ও খরচ লিখে নতুন কাজ শুরু করুন — প্রফিট অটো হিসাব হবে।',
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 14),
+                          FilledButton.icon(
+                            onPressed: () => showCreateWorkDialog(
+                              context,
+                              ref,
+                              owners: owners,
+                            ),
+                            icon: const Icon(Icons.add, size: 17),
+                            label: const Text('+ Add First Work'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                )
+              : LayoutBuilder(
+                  builder: (context, c) {
+                    final isDesktop = c.maxWidth >= 900;
+                    if (isDesktop) {
+                      return Row(
+                        children: [
+                          Expanded(
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.all(16),
+                              child: LayoutBuilder(
+                                builder: (ctx, box) {
+                                  final twoCols = box.maxWidth >= 660;
+                                  final w = twoCols
+                                      ? (box.maxWidth - 12) / 2
+                                      : box.maxWidth;
+                                  return Wrap(
+                                    spacing: 12,
+                                    runSpacing: 12,
+                                    children: [
+                                      for (final work in filtered)
+                                        SizedBox(
+                                          width: w,
+                                          child: _WorkBiteTile(
+                                            work: work,
+                                            owners: owners,
+                                            selected: work.id == selected?.id,
+                                            onSelect: () => setState(
+                                                () => _selectedWorkId = work.id),
+                                          ),
+                                        ),
+                                    ],
+                                  );
+                                },
+                              ),
+                            ),
+                          ),
+                          if (selected != null)
+                            Container(
+                              width: 420,
+                              decoration: BoxDecoration(
+                                color: Theme.of(context).colorScheme.surface,
+                                border: Border(
+                                  left: BorderSide(
+                                      color: Theme.of(context).dividerColor),
+                                ),
+                              ),
+                              child: _WorkKhataPanel(
+                                work: selected,
+                                owners: owners,
+                              ),
+                            ),
+                        ],
+                      );
+                    }
+
+                    return ListView.separated(
+                      padding: const EdgeInsets.all(14),
+                      itemCount: filtered.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (_, idx) {
+                        final w = filtered[idx];
+                        return _WorkBiteTile(
+                          work: w,
+                          owners: owners,
+                          selected: false,
+                          onSelect: () {
+                            showModalBottomSheet<void>(
+                              context: context,
+                              isScrollControlled: true,
+                              builder: (_) => DraggableScrollableSheet(
+                                initialChildSize: 0.85,
+                                minChildSize: 0.5,
+                                maxChildSize: 0.95,
+                                expand: false,
+                                builder: (_, ctrl) => _WorkKhataPanel(
+                                  work: w,
+                                  owners: owners,
+                                  scrollController: ctrl,
+                                ),
+                              ),
+                            );
+                          },
+                        );
+                      },
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TopSummaryChip extends StatelessWidget {
+  const _TopSummaryChip(this.label, this.val, this.color);
+  final String label;
+  final String val;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
+        border: Border.all(color: Theme.of(context).dividerColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 9.5,
+              fontWeight: FontWeight.w700,
+              color: SksColors.textMuted,
+            ),
+          ),
+          Text(
+            val,
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+              color: color,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WorkBiteTile extends ConsumerWidget {
+  const _WorkBiteTile({
+    required this.work,
+    required this.owners,
+    required this.selected,
+    required this.onSelect,
+  });
+
+  final WorkLedgerSummary work;
+  final List<OwnerLedgerSummary> owners;
+  final bool selected;
+  final VoidCallback onSelect;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final profitPos = work.netProfitPaisa >= 0;
+
+    return Card(
+      elevation: selected ? 3 : 1,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(SksSpacing.radiusMd),
+        side: BorderSide(
+          color: selected ? SksColors.brass : Theme.of(context).dividerColor,
+          width: selected ? 1.8 : 1.0,
+        ),
+      ),
+      child: InkWell(
+        onTap: onSelect,
+        borderRadius: BorderRadius.circular(SksSpacing.radiusMd),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          work.workCode,
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: SksColors.brass,
+                          ),
+                        ),
+                        Text(
+                          work.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15,
+                          ),
+                        ),
+                        if (work.clientName != null)
+                          Text(
+                            work.clientName!,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: SksColors.textSecondary,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: work.status == 'completed'
+                          ? SksColors.positiveBg
+                          : SksColors.surfaceAlt,
+                      borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
+                    ),
+                    child: Text(
+                      work.status.toUpperCase(),
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: work.status == 'completed'
+                            ? SksColors.positive
+                            : SksColors.inkNavy,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: SksColors.surfaceAlt,
+                  borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _MiniKV('Contract', work.contractAmount.format(),
+                          SksColors.inkNavy),
+                    ),
+                    Expanded(
+                      child: _MiniKV('Cost', work.totalExpense.format(),
+                          SksColors.warning),
+                    ),
+                    Expanded(
+                      child: _MiniKV(
+                        'Client Due',
+                        work.clientDue.format(),
+                        work.clientDuePaisa > 0
+                            ? SksColors.warning
+                            : SksColors.positive,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                decoration: BoxDecoration(
+                  color:
+                      profitPos ? SksColors.positiveBg : SksColors.negativeBg,
+                  borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Auto Profit (Contract − Cost)',
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: profitPos
+                              ? SksColors.positive
+                              : SksColors.negative,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      work.netProfit.format(showPlusSign: true),
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color:
+                            profitPos ? SksColors.positive : SksColors.negative,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 9, vertical: 4),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () => showWorkTxnDialog(
+                      context,
+                      ref,
+                      work: work,
+                      owners: owners,
+                      initialType: 'work_expense',
+                    ),
+                    icon: const Icon(Icons.add_card_outlined, size: 14),
+                    label: const Text('+ Expense'),
+                  ),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 9, vertical: 4),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () => showWorkTxnDialog(
+                      context,
+                      ref,
+                      work: work,
+                      owners: owners,
+                      initialType: 'client_payment',
+                    ),
+                    icon: const Icon(Icons.payments_outlined, size: 14),
+                    label: const Text('+ Collect'),
+                  ),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 9, vertical: 4),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () => showWorkTxnDialog(
+                      context,
+                      ref,
+                      work: work,
+                      owners: owners,
+                      initialType: 'previous_client_due',
+                    ),
+                    icon: const Icon(Icons.history_outlined, size: 14),
+                    label: const Text('+ Prev Due'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MiniKV extends StatelessWidget {
+  const _MiniKV(this.k, this.v, this.c);
+  final String k;
+  final String v;
+  final Color c;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(k, style: const TextStyle(fontSize: 10, color: SksColors.textMuted)),
+        Text(
+          v,
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+            color: c,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _WorkKhataPanel extends ConsumerWidget {
+  const _WorkKhataPanel({
+    required this.work,
+    required this.owners,
+    this.scrollController,
+  });
+
+  final WorkLedgerSummary work;
+  final List<OwnerLedgerSummary> owners;
+  final ScrollController? scrollController;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final txnsAsync = ref.watch(workTxnsProvider(work.id));
+    final txns = txnsAsync.asData?.value ?? const <WorkTxn>[];
+
+    return ListView(
+      controller: scrollController,
+      padding: const EdgeInsets.all(16),
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('${work.workCode} • ${work.title}',
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w700)),
+                  Text(
+                    'Date: ${work.workDate}${work.clientName != null ? ' • ${work.clientName}' : ''}',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: work.status == 'active' ? 'Mark Completed' : 'Reopen',
+              icon: Icon(work.status == 'active'
+                  ? Icons.check_circle_outline
+                  : Icons.replay_outlined),
+              onPressed: () async {
+                await ref.read(unifiedRepositoryProvider).setWorkStatus(
+                      work.id,
+                      work.status == 'active' ? 'completed' : 'active',
+                    );
+                invalidateAllUnifiedProviders(ref.invalidate);
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FilledButton.icon(
+              onPressed: () => showWorkTxnDialog(
+                context,
+                ref,
+                work: work,
+                owners: owners,
+                initialType: 'work_expense',
+              ),
+              icon: const Icon(Icons.add_card_outlined, size: 16),
+              label: const Text('+ Add Expense'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => showWorkTxnDialog(
+                context,
+                ref,
+                work: work,
+                owners: owners,
+                initialType: 'client_payment',
+              ),
+              icon: const Icon(Icons.payments_outlined, size: 16),
+              label: const Text('+ Receive Cash'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => showWorkTxnDialog(
+                context,
+                ref,
+                work: work,
+                owners: owners,
+                initialType: 'previous_client_due',
+              ),
+              icon: const Icon(Icons.history_outlined, size: 16),
+              label: const Text('+ Prev Due'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Text(
+          'WORK EXPENSES & COLLECTIONS (${txns.length})',
+          style: const TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            color: SksColors.textMuted,
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (txnsAsync.isLoading)
+          const LinearProgressIndicator()
+        else if (txns.isEmpty)
+          const Text('No work expenses or collections recorded yet.')
+        else
+          for (final t in txns)
+            Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                dense: true,
+                title: Text(t.title,
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: Text(
+                  '${t.txDate} • ${t.txType.replaceAll('_', ' ')}${t.category != null ? ' • ${t.category}' : ''} • ${t.paymentSource.replaceAll('_', ' ')}',
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      t.txType == 'client_payment'
+                          ? '+${t.amount.format()}'
+                          : '−${t.amount.format()}',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: t.txType == 'client_payment'
+                            ? SksColors.positive
+                            : SksColors.negative,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline, size: 18),
+                      onPressed: () async {
+                        await ref
+                            .read(unifiedRepositoryProvider)
+                            .deleteWorkTxn(t.id);
+                        invalidateAllUnifiedProviders(ref.invalidate);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+      ],
+    );
+  }
+}

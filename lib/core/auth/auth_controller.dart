@@ -69,6 +69,16 @@ class AuthController extends Notifier<SksAuthState> {
     _applyState(next);
   }
 
+  Future<void> signInUnified({
+    required String email,
+    required String password,
+  }) async {
+    _pendingPortal = null;
+    state = const AuthLoading();
+    final next = await _repo.signInUnified(email: email, password: password);
+    _applyState(next);
+  }
+
   Future<void> signIn({
     required String email,
     required String password,

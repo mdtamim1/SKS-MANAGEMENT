@@ -7,6 +7,7 @@ import 'core/config/app_config.dart';
 import 'core/routing/mobile_router.dart';
 import 'core/theme/sks_theme.dart';
 import 'features/ledger/presentation/ledger_providers.dart';
+import 'features/unified_ledger/presentation/unified_providers.dart';
 import 'l10n/app_localizations.dart';
 
 Future<void> main() async {
@@ -51,6 +52,7 @@ class _SksMobileAppState extends ConsumerState<SksMobileApp>
     ref.listen<String?>(activeSessionKeyProvider, (prev, next) {
       if (prev != next) {
         invalidateAllLedgerProviders(ref.invalidate);
+        invalidateAllUnifiedProviders(ref.invalidate);
       }
     });
     final router = ref.watch(mobileRouterProvider);

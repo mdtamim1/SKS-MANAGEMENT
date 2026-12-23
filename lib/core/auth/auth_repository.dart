@@ -37,6 +37,24 @@ class AuthRepository {
     return claims['session_id'] as String?;
   }
 
+  Future<SksAuthState> signInUnified({
+    required String email,
+    required String password,
+  }) async {
+    await _fingerprintService.savePendingPortal('unified');
+    try {
+      await _client.auth.signInWithPassword(
+        email: email.trim().toLowerCase(),
+        password: password,
+      );
+    } on AuthException catch (e) {
+      await _fingerprintService.clearPendingPortal();
+      return AuthSignedOut(errorMessage: e.message);
+    }
+
+    return _completeSessionRegistration(portal: 'unified');
+  }
+
   Future<SksAuthState> signInToPortal({
     required String email,
     required String password,
@@ -56,7 +74,7 @@ class AuthRepository {
       );
     }
 
-    return _completeSessionRegistration(portal: portal);
+    return _completeSessionRegistration(portal: portal.dbValue);
   }
 
   Future<SksAuthState> verifyMfaAndComplete({
@@ -69,7 +87,7 @@ class AuthRepository {
         factorId: factorId,
         code: code.trim(),
       );
-      return await _completeSessionRegistration(portal: portal);
+      return await _completeSessionRegistration(portal: portal.dbValue);
     } on AuthException catch (e) {
       return AuthMfaRequired(
         needsEnrollment: false,
@@ -108,13 +126,9 @@ class AuthRepository {
 
       if (rows.isEmpty) {
         final pendingPortalRaw = await _fingerprintService.readPendingPortal();
-        if (pendingPortalRaw != null) {
-          return await _completeSessionRegistration(
-            portal: AppRole.fromDb(pendingPortalRaw),
-          );
-        }
-        await _client.auth.signOut(scope: SignOutScope.local);
-        return const AuthSignedOut();
+        return await _completeSessionRegistration(
+          portal: pendingPortalRaw ?? 'unified',
+        );
       }
 
       final devSession = DeviceSession.fromJson(rows.first);
@@ -136,10 +150,6 @@ class AuthRepository {
           .eq('id', session.user.id)
           .single();
       final profile = UserProfile.fromJson(profileRow);
-
-      if (profile.role == AppRole.superAdmin && currentAal() != 'aal2') {
-        return await _prepareMfaPrompt();
-      }
 
       return AuthAuthenticated(
         profile: profile,
@@ -163,7 +173,7 @@ class AuthRepository {
   }
 
   Future<SksAuthState> _completeSessionRegistration({
-    required AppRole portal,
+    required String portal,
   }) async {
     final fingerprint = await _fingerprintService.getOrCreateFingerprint();
     try {
@@ -171,7 +181,7 @@ class AuthRepository {
         'register_device_session',
         params: {
           'p_slot': currentDeviceSlot.dbValue,
-          'p_portal': portal.dbValue,
+          'p_portal': portal,
           'p_fingerprint': fingerprint,
           'p_label': _fingerprintService.deviceLabel(),
         },
@@ -195,15 +205,15 @@ class AuthRepository {
       );
     } on PostgrestException catch (e) {
       final msg = e.message;
+      final attemptedRole = AppRole.fromDb(portal);
       if (msg.contains('PORTAL_MISMATCH')) {
-        // Parse "Role <actual> cannot sign into <attempted> portal"
         final match = RegExp(r'Role (\w+) cannot sign into').firstMatch(msg);
         final actual = match != null
             ? AppRole.fromDb(match.group(1)!)
             : AppRole.staff;
         await _client.auth.signOut(scope: SignOutScope.local);
         await _fingerprintService.clearPendingPortal();
-        return AuthWrongPortal(attemptedPortal: portal, actualRole: actual);
+        return AuthWrongPortal(attemptedPortal: attemptedRole, actualRole: actual);
       }
       if (msg.contains('MFA_REQUIRED')) {
         return _prepareMfaPrompt();
@@ -217,11 +227,11 @@ class AuthRepository {
       }
       await _client.auth.signOut(scope: SignOutScope.local);
       await _fingerprintService.clearPendingPortal();
-      return AuthSignedOut(selectedPortal: portal, errorMessage: msg);
+      return AuthSignedOut(selectedPortal: attemptedRole, errorMessage: msg);
     } catch (e) {
       await _client.auth.signOut(scope: SignOutScope.local);
       await _fingerprintService.clearPendingPortal();
-      return AuthSignedOut(selectedPortal: portal, errorMessage: e.toString());
+      return AuthSignedOut(errorMessage: e.toString());
     }
   }
 

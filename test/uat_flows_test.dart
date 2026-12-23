@@ -54,7 +54,7 @@ void main() {
     expect(mobileMain.contains('AdminControlCenter'), isFalse);
     expect(mobileRouter.contains('/admin/'), isFalse);
     expect(mobileRouter.contains('AdminControlCenter'), isFalse);
-    expect(mobileRouter.contains('allowSuperAdminPortal: false'), isTrue);
+    expect(mobileRouter.contains('UnifiedMainShell'), isTrue);
   });
 
   testWidgets('OwnerOverview, WorkIncome, Expenses Matrix, Approvals, and Inbox render cleanly', (tester) async {
