@@ -6,6 +6,7 @@ import '../../../../core/theme/sks_tokens.dart';
 import '../../../ledger/domain/ledger_models.dart';
 import '../../../ledger/presentation/ledger_providers.dart';
 import '../../../ledger/presentation/widgets/attribution_chip.dart';
+import '../../../ledger/presentation/widgets/tallykhata_summary_banners.dart';
 import '../../../notifications/presentation/notification_providers.dart';
 import '../../domain/workforce_models.dart';
 import '../widgets/payroll_dialogs.dart';
@@ -57,8 +58,14 @@ class _PayrollAndDrawingsViewState
     };
 
     final totalPayables = staff.fold<int>(0, (sum, s) => sum + s.payablePaisa);
+    final totalPaidAll = staff.fold<int>(0, (sum, s) => sum + s.totalPaidPaisa);
     final totalAdvances =
         staff.fold<int>(0, (sum, s) => sum + s.remainingAdvancePaisa);
+    final payrollTargets = widget.isManager
+        ? staff
+            .where((s) => s.role == 'staff' && s.profileId != widget.currentUserId)
+            .toList()
+        : staff;
 
     return Column(
       children: [
@@ -79,18 +86,17 @@ class _PayrollAndDrawingsViewState
                   onSelectionChanged: (s) => setState(() => _tabIdx = s.first),
                 ),
               if (_tabIdx == 0) ...[
-                if (!widget.isManager)
-                  FilledButton.icon(
-                    onPressed: staff.isEmpty
-                        ? null
-                        : () => showRunPayrollDialog(
-                              context,
-                              ref,
-                              staffList: staff,
-                            ),
-                    icon: const Icon(Icons.calendar_month_outlined, size: 16),
-                    label: const Text('Run Monthly Payroll'),
-                  ),
+                FilledButton.icon(
+                  onPressed: payrollTargets.isEmpty
+                      ? null
+                      : () => showRunPayrollDialog(
+                            context,
+                            ref,
+                            staffList: payrollTargets,
+                          ),
+                  icon: const Icon(Icons.calendar_month_outlined, size: 16),
+                  label: const Text('Run Monthly Payroll'),
+                ),
                 OutlinedButton.icon(
                   onPressed: staff.isEmpty
                       ? null
@@ -149,16 +155,23 @@ class _PayrollAndDrawingsViewState
               : ListView(
                   padding: const EdgeInsets.all(16),
                   children: [
+                    const PendingSalaryOverviewBanner(),
+                    const SizedBox(height: 14),
                     Wrap(
                       spacing: 12,
                       runSpacing: 12,
                       children: [
                         _KpiBox(
-                          'UNPAID PAYABLES (STAFF + MGR)',
+                          'PENDING SALARIES (PAYABLE)',
                           Money(totalPayables),
                           totalPayables > 0
                               ? SksColors.warning
                               : SksColors.positive,
+                        ),
+                        _KpiBox(
+                          'TOTAL SALARIES PAID',
+                          Money(totalPaidAll),
+                          SksColors.positive,
                         ),
                         _KpiBox(
                           'OUTSTANDING ADVANCES',
@@ -208,12 +221,71 @@ class _PayrollAndDrawingsViewState
                                 StatusBadge(status: s.status),
                               ],
                             ),
-                            subtitle: Text(
-                              'Rate: ${s.currentMonthlyRate.format()} • Adv: ${s.remainingAdvance.format()} • Last Pay: ${s.lastSalaryCash != null ? '${s.lastSalaryCash!.format()} (${s.lastSalaryDate ?? ''})' : 'None'}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontFeatures: [FontFeature.tabularFigures()],
-                              ),
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Rate: ${s.currentMonthlyRate.format()} • Pending: ${s.payable.format()} • Paid: ${s.totalPaid.format()} • Adv: ${s.remainingAdvance.format()}',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontFeatures: [FontFeature.tabularFigures()],
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 4,
+                                  children: [
+                                    if (!widget.isManager ||
+                                        (s.role == 'staff' &&
+                                            s.profileId != widget.currentUserId))
+                                      OutlinedButton.icon(
+                                        style: OutlinedButton.styleFrom(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 4,
+                                          ),
+                                          minimumSize: Size.zero,
+                                          tapTargetSize:
+                                              MaterialTapTargetSize.shrinkWrap,
+                                        ),
+                                        onPressed: () => showSetSalaryRateDialog(
+                                          context,
+                                          ref,
+                                          person: s,
+                                        ),
+                                        icon: const Icon(Icons.edit_note, size: 15),
+                                        label: const Text('Set Rate'),
+                                      ),
+                                    if (s.profileId != widget.currentUserId &&
+                                        s.payablePaisa > 0)
+                                      FilledButton.tonalIcon(
+                                        style: FilledButton.styleFrom(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 4,
+                                          ),
+                                          minimumSize: Size.zero,
+                                          tapTargetSize:
+                                              MaterialTapTargetSize.shrinkWrap,
+                                        ),
+                                        onPressed: () => showExecutePayoutDialog(
+                                          context,
+                                          ref,
+                                          staffList: staff,
+                                          wallets: wallets,
+                                          currentUserId: widget.currentUserId,
+                                          initialPerson: s,
+                                        ),
+                                        icon: const Icon(
+                                          Icons.payments_outlined,
+                                          size: 15,
+                                        ),
+                                        label: const Text('Pay Now'),
+                                      ),
+                                  ],
+                                ),
+                              ],
                             ),
                             trailing: Column(
                               mainAxisAlignment: MainAxisAlignment.center,

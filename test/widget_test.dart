@@ -62,9 +62,31 @@ void main() {
     expect(find.text('Staff Portal'), findsOneWidget);
     expect(find.text('Super Admin Control Center'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('Super Admin Control Center'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Super Admin Control Center'));
     await tester.pumpAndSettle();
     expect(find.text('Super Admin Control Center'), findsNWidgets(2));
+  });
+
+  testWidgets('Desktop Dashboard opens first with Left Sidebar Panel Modules', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      _wrapTest(const PortalSelectorScreen(allowSuperAdminPortal: true)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('TALLYKHATA BUSINESS DASHBOARD'), findsOneWidget);
+    expect(find.text('Owner Panel'), findsNWidgets(2));
+    expect(find.text('Manager Panel'), findsNWidgets(2));
+    expect(find.text('Staff Panel'), findsNWidgets(2));
+
+    await tester.tap(find.text('Manager Panel').first);
+    await tester.pumpAndSettle();
+    expect(find.text('MANAGER PANEL'), findsOneWidget);
+    expect(find.text('Manager Portal'), findsOneWidget);
   });
 
   testWidgets('DisplacedSessionScreen renders displacement reason and sign in CTA', (tester) async {

@@ -145,10 +145,15 @@ class _CreateJobDialog extends StatefulWidget {
 class _CreateJobDialogState extends State<_CreateJobDialog> {
   final _titleCtrl = TextEditingController();
   final _revenueCtrl = TextEditingController();
+  final _investCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
 
   List<ClientSummary> _clients = const [];
+  List<WalletBalance> _wallets = const [];
+  List<ExpenseSector> _sectors = const [];
   String? _selectedClientId;
+  String? _walletId;
+  String? _sectorId;
   String _workMethod = 'contract';
   DateTime _workDate = DateTime.now();
   DateTime? _dueDate;
@@ -158,13 +163,29 @@ class _CreateJobDialogState extends State<_CreateJobDialog> {
   @override
   void initState() {
     super.initState();
-    _loadClients();
+    _loadLookups();
   }
 
-  Future<void> _loadClients() async {
+  Future<void> _loadLookups() async {
     try {
-      final list = await widget.ref.read(ledgerRepositoryProvider).fetchClients();
-      if (mounted) setState(() => _clients = list);
+      final repo = widget.ref.read(ledgerRepositoryProvider);
+      final results = await Future.wait([
+        repo.fetchClients(),
+        repo.fetchWallets(),
+        repo.fetchSectors(),
+      ]);
+      if (!mounted) return;
+      final clients = results[0] as List<ClientSummary>;
+      final wallets =
+          (results[1] as List<WalletBalance>).where((w) => w.isActive).toList();
+      final sectors = results[2] as List<ExpenseSector>;
+      setState(() {
+        _clients = clients;
+        _wallets = wallets;
+        _sectors = sectors;
+        _walletId = wallets.isNotEmpty ? wallets.first.walletId : null;
+        _sectorId = sectors.isNotEmpty ? sectors.first.id : null;
+      });
     } catch (_) {}
   }
 
@@ -172,6 +193,7 @@ class _CreateJobDialogState extends State<_CreateJobDialog> {
   void dispose() {
     _titleCtrl.dispose();
     _revenueCtrl.dispose();
+    _investCtrl.dispose();
     _notesCtrl.dispose();
     super.dispose();
   }
@@ -194,20 +216,57 @@ class _CreateJobDialogState extends State<_CreateJobDialog> {
       return;
     }
 
+    int investPaisa = 0;
+    if (_investCtrl.text.trim().isNotEmpty) {
+      try {
+        investPaisa = Money.parse(_investCtrl.text).paisa;
+      } catch (_) {
+        setState(() => _error = 'Enter a valid initial invest amount.');
+        return;
+      }
+      if (investPaisa < 0) {
+        setState(() => _error = 'Initial invest cannot be negative.');
+        return;
+      }
+      if (investPaisa > 0 && (_walletId == null || _sectorId == null)) {
+        setState(() => _error = 'Select source wallet and sector for initial invest.');
+        return;
+      }
+    }
+
     setState(() {
       _saving = true;
       _error = null;
     });
     try {
-      await widget.ref.read(ledgerRepositoryProvider).saveJob(
-            title: title,
-            clientId: _selectedClientId,
-            workDate: _workDate,
-            dueDate: _dueDate,
-            workMethod: _workMethod,
-            agreedRevenuePaisa: revenuePaisa,
-            notes: _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
-          );
+      final repo = widget.ref.read(ledgerRepositoryProvider);
+      final createdJob = await repo.saveJob(
+        title: title,
+        clientId: _selectedClientId,
+        workDate: _workDate,
+        dueDate: _dueDate,
+        workMethod: _workMethod,
+        agreedRevenuePaisa: revenuePaisa,
+        notes: _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
+      );
+      if (investPaisa > 0) {
+        final jobId = createdJob['id'] as String;
+        await repo.saveExpense(
+          title: 'Initial Invest • $title',
+          jobId: jobId,
+          sectorId: _sectorId!,
+          expenseDate: _workDate,
+          treatment: 'operating',
+          amountPaisa: investPaisa,
+          funders: [
+            ExpenseFunderInput.wallet(
+              walletId: _walletId!,
+              amountPaisa: investPaisa,
+            ),
+          ],
+          notes: 'Recorded from New Work Bite auto-calculator',
+        );
+      }
       invalidateAllLedgerProviders(widget.ref.invalidate);
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
@@ -222,8 +281,15 @@ class _CreateJobDialogState extends State<_CreateJobDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final budgetPaisa = _tryParseMoney(_revenueCtrl.text).paisa;
+    final investPaisa = _tryParseMoney(_investCtrl.text).paisa;
+    final autoProfitPaisa = budgetPaisa - investPaisa;
+    final marginPct = budgetPaisa > 0
+        ? (autoProfitPaisa * 100 / budgetPaisa).toStringAsFixed(1)
+        : '0.0';
+
     return AlertDialog(
-      title: const Text('New Work / Job'),
+      title: const Text('New Work Bite / Job'),
       content: SizedBox(
         width: 480,
         child: SingleChildScrollView(
@@ -305,6 +371,7 @@ class _CreateJobDialogState extends State<_CreateJobDialog> {
                   Expanded(
                     child: TextField(
                       controller: _revenueCtrl,
+                      onChanged: (_) => setState(() {}),
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       decoration: const InputDecoration(
                         labelText: 'Agreed Revenue (৳) *',
@@ -313,6 +380,85 @@ class _CreateJobDialogState extends State<_CreateJobDialog> {
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _investCtrl,
+                      onChanged: (_) => setState(() {}),
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(
+                        labelText: 'Initial Invest (৳, Optional)',
+                        hintText: '0.00',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _walletId,
+                      decoration: const InputDecoration(labelText: 'Invest Wallet'),
+                      items: [
+                        for (final w in _wallets)
+                          DropdownMenuItem(
+                            value: w.walletId,
+                            child: Text(w.name, overflow: TextOverflow.ellipsis),
+                          ),
+                      ],
+                      onChanged: (v) => setState(() => _walletId = v),
+                    ),
+                  ),
+                ],
+              ),
+              if (investPaisa > 0 && _sectors.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: _sectorId,
+                  decoration: const InputDecoration(labelText: 'Invest Expense Sector'),
+                  items: [
+                    for (final s in _sectors)
+                      DropdownMenuItem(
+                        value: s.id,
+                        child: Text('${s.nameEn} (${s.nameBn})'),
+                      ),
+                  ],
+                  onChanged: (v) => setState(() => _sectorId = v),
+                ),
+              ],
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: autoProfitPaisa >= 0
+                      ? SksColors.positiveBg
+                      : SksColors.negativeBg,
+                  borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
+                  border: Border.all(
+                    color: autoProfitPaisa >= 0
+                        ? SksColors.positive.withValues(alpha: 0.4)
+                        : SksColors.negative.withValues(alpha: 0.4),
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    _KeyValueRow(
+                      label: 'Agreed Budget (R)',
+                      value: Money(budgetPaisa).format(),
+                    ),
+                    _KeyValueRow(
+                      label: 'Initial Invest (E)',
+                      value: Money(investPaisa).format(),
+                    ),
+                    const Divider(height: 10),
+                    _KeyValueRow(
+                      label: 'Auto Profit (P = R − E • $marginPct%)',
+                      value: Money(autoProfitPaisa).format(showPlusSign: true),
+                      bold: true,
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 12),
               Row(

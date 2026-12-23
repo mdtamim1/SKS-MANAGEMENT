@@ -78,12 +78,16 @@ void main() {
         'last_salary_date': '2026-12-19',
         'last_salary_channel': 'Cash',
         'total_earned_paisa': 1200000,
+        'total_paid_paisa': 700000,
+        'latest_payroll_month': '2026-12-01',
         'remaining_advance_paisa': 100000,
         'payable_paisa': 400000,
       });
 
       expect(summary.currentMonthlyRate, const Money(1800000));
       expect(summary.lastSalaryCash, const Money(500000));
+      expect(summary.totalPaid, const Money(700000));
+      expect(summary.latestPayrollMonth, '2026-12-01');
       expect(summary.payable.format(), '৳4,000.00');
       expect(summary.remainingAdvance.format(), '৳1,000.00');
     });

@@ -361,6 +361,23 @@ class WorkforceRepository {
     return Map<String, dynamic>.from(rpcRes as Map);
   }
 
+  Future<Map<String, dynamic>> syncMonthlyPendingPayroll({
+    DateTime? month,
+  }) async {
+    final res = await _client.rpc(
+      'sync_monthly_pending_payroll',
+      params: {
+        'p_month': month != null ? _isoMonth(month) : null,
+      },
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<int> remindPendingSalaries() async {
+    final res = await _client.rpc('remind_pending_salaries');
+    return (res as num).toInt();
+  }
+
   String _isoDate(DateTime d) =>
       '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 

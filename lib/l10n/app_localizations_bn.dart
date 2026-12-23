@@ -142,7 +142,7 @@ class AppLocalizationsBn extends AppLocalizations {
   String get adminResetPassword => 'পাসওয়ার্ড রিসেট';
 
   @override
-  String get navOverview => 'ওভারভিউ';
+  String get navOverview => 'ড্যাশবোর্ড';
 
   @override
   String get navOwners => 'ওনার';
@@ -154,7 +154,7 @@ class AppLocalizationsBn extends AppLocalizations {
   String get navStaff => 'স্টাফ / এমপ্লয়ি';
 
   @override
-  String get navWorkIncome => 'কাজ থেকে ইনকাম';
+  String get navWorkIncome => 'আমাদের কাজ ও ইনকাম';
 
   @override
   String get navWorkExpenses => 'কাজে ব্যয় ও ইনভেস্ট';
@@ -178,8 +178,23 @@ class AppLocalizationsBn extends AppLocalizations {
   String get navUsers => 'ইউজার ও রোল ডিরেক্টরি';
 
   @override
+  String get panelOwner => 'ওনার প্যানেল';
+
+  @override
+  String get panelManager => 'ম্যানেজার প্যানেল';
+
+  @override
+  String get panelStaff => 'স্টাফ প্যানেল';
+
+  @override
+  String get pendingSalaryLabel => 'পেন্ডিং বেতন';
+
+  @override
+  String get paidSalaryLabel => 'পরিশোধিত বেতন';
+
+  @override
   String get phaseNoticeBody =>
-      'ফেজ ৩-এ অথেনটিকেশন ও পোর্টাল সক্রিয়; পূর্ণ হিসাব মডিউল ফেজ ৪–৫-এ যুক্ত হবে।';
+      'ট্যালি-খাতা ওয়ার্ক বাইটস ও অটো বেতন সিস্টেম সক্রিয়।';
 
   @override
   String get languageSwitch => 'EN / বাংলা';

@@ -24,10 +24,11 @@ class StaffShell extends ConsumerStatefulWidget {
 }
 
 class _StaffShellState extends ConsumerState<StaffShell> {
-  int _selectedIdx = 0;
+  int _selectedIdx = 0; // 0: Dashboard, 1: History, 2: Alerts, 3: Profile, 4: Locked
   int _historyTab = 0;
   String? _nid;
   bool _showNid = false;
+  String _lockedTitle = '';
 
   @override
   void initState() {
@@ -77,40 +78,13 @@ class _StaffShellState extends ConsumerState<StaffShell> {
 
     final currentRate = summary?.currentMonthlyRate ?? Money.zero;
     final lastSalary = summary?.lastSalaryCash ?? Money.zero;
-    final totalEarned = summary?.totalEarned ?? Money.zero;
+    final totalPaid = summary?.totalPaid ?? Money.zero;
     final advance = summary?.remainingAdvance ?? Money.zero;
     final payable = summary?.payable ?? Money.zero;
     final unreadCount = ref.watch(unreadNotificationCountProvider);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Row(
-          children: [
-            const SksLogo(size: 28),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                l10n.portalStaff,
-                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-              ),
-            ),
-            const SyncStatusPill(),
-          ],
-        ),
-        actions: [
-          IconButton(
-            tooltip: l10n.languageSwitch,
-            onPressed: () => ref.read(localeProvider.notifier).toggle(),
-            icon: const Icon(Icons.translate),
-          ),
-          IconButton(
-            tooltip: l10n.signOutAction,
-            onPressed: () => ref.read(authControllerProvider.notifier).signOut(),
-            icon: const Icon(Icons.logout),
-          ),
-        ],
-      ),
-      body: RefreshIndicator(
+    Widget buildBody() {
+      return RefreshIndicator(
         onRefresh: () async {
           invalidateAllLedgerProviders(ref.invalidate);
           await _loadNid();
@@ -155,6 +129,44 @@ class _StaffShellState extends ConsumerState<StaffShell> {
                   ),
                 ),
                 const SizedBox(height: 12),
+                if (payable.paisa > 0) ...[
+                  Card(
+                    color: SksColors.warningBg,
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.notifications_active_outlined,
+                            color: SksColors.warning,
+                            size: 28,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${l10n.pendingSalaryLabel}: ${payable.format()}${summary?.latestPayrollMonth != null ? ' (${summary!.latestPayrollMonth})' : ''}',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: SksColors.inkNavy,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                const Text(
+                                  'আপনার নির্ধারিত বেতন পেন্ডিং হিসেবে যুক্ত হয়েছে — কোম্পানি পরিশোধ করলে তা পরিশোধিত আয়ে যুক্ত হবে।',
+                                  style: TextStyle(fontSize: 12.5),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 if (staffFinAsync.isLoading)
                   const LinearProgressIndicator()
                 else
@@ -167,12 +179,20 @@ class _StaffShellState extends ConsumerState<StaffShell> {
                         currentRate.format(),
                       ),
                       _MetricTile(
+                        '${l10n.pendingSalaryLabel} • Pending',
+                        payable.format(),
+                        accent: payable.paisa > 0 ? SksColors.warning : null,
+                      ),
+                      _MetricTile(
+                        '${l10n.paidSalaryLabel} • Paid Total',
+                        totalPaid.format(),
+                        accent: SksColors.positive,
+                      ),
+                      _MetricTile(
                         'শেষ বেতন • Last Salary',
                         lastSalary.format(),
                       ),
-                      _MetricTile('মোট আয় • Total Earned', totalEarned.format()),
                       _MetricTile('বাকি অগ্রিম • Advance', advance.format()),
-                      _MetricTile('বকেয়া • Payable', payable.format()),
                     ],
                   ),
                 const SizedBox(height: 20),
@@ -414,6 +434,41 @@ class _StaffShellState extends ConsumerState<StaffShell> {
               canScanOverdue: false,
               canDispatch: false,
             ),
+          4 => Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: Card(
+                  margin: const EdgeInsets.all(24),
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.lock_outline,
+                            size: 40, color: SksColors.brass),
+                        const SizedBox(height: 12),
+                        Text(
+                          '$_lockedTitle Restricted',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Staff accounts can only view personal salary, pending dues, advances, and slips.',
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 16),
+                        FilledButton.icon(
+                          onPressed: () =>
+                              ref.read(authControllerProvider.notifier).signOut(),
+                          icon: const Icon(Icons.login, size: 16),
+                          label: const Text('Switch Account'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           _ => ListView(
               padding: const EdgeInsets.all(16),
               children: [
@@ -466,40 +521,302 @@ class _StaffShellState extends ConsumerState<StaffShell> {
               ],
             ),
         },
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _selectedIdx,
-        onDestinationSelected: (idx) => setState(() => _selectedIdx = idx),
-        destinations: [
-          const NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
-          const NavigationDestination(icon: Icon(Icons.history), label: 'History'),
-          NavigationDestination(
-            icon: Badge(
-              isLabelVisible: unreadCount > 0,
-              label: Text('$unreadCount'),
-              child: const Icon(Icons.notifications_none_outlined),
+      );
+    }
+
+    Widget buildSidebar({bool closeDrawer = false}) {
+      return Container(
+        width: 248,
+        color: SksColors.inkNavy,
+        child: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    const SksLogo(size: 32, variant: SksLogoVariant.reversed),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            l10n.appTitle,
+                            style: const TextStyle(
+                              color: Color(0xFFFFFFFF),
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                            ),
+                          ),
+                          const Text(
+                            'STAFF PORTAL',
+                            style: TextStyle(
+                              color: SksColors.positive,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 10,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(color: SksColors.borderDark, height: 1),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  children: [
+                    _StaffNavRow(
+                      icon: Icons.dashboard_outlined,
+                      label: l10n.navOverview,
+                      active: _selectedIdx == 0,
+                      onTap: () {
+                        setState(() => _selectedIdx = 0);
+                        if (closeDrawer && Navigator.of(context).canPop()) {
+                          Navigator.of(context).pop();
+                        }
+                      },
+                    ),
+                    _StaffNavRow(
+                      icon: Icons.lock_outline,
+                      label: '${l10n.panelOwner} (Locked)',
+                      active: _selectedIdx == 4 && _lockedTitle == l10n.panelOwner,
+                      onTap: () {
+                        setState(() {
+                          _selectedIdx = 4;
+                          _lockedTitle = l10n.panelOwner;
+                        });
+                        if (closeDrawer && Navigator.of(context).canPop()) {
+                          Navigator.of(context).pop();
+                        }
+                      },
+                    ),
+                    _StaffNavRow(
+                      icon: Icons.lock_outline,
+                      label: '${l10n.panelManager} (Locked)',
+                      active: _selectedIdx == 4 && _lockedTitle == l10n.panelManager,
+                      onTap: () {
+                        setState(() {
+                          _selectedIdx = 4;
+                          _lockedTitle = l10n.panelManager;
+                        });
+                        if (closeDrawer && Navigator.of(context).canPop()) {
+                          Navigator.of(context).pop();
+                        }
+                      },
+                    ),
+                    _StaffNavRow(
+                      icon: Icons.history,
+                      label: 'Salary & Advance History',
+                      active: _selectedIdx == 1,
+                      onTap: () {
+                        setState(() => _selectedIdx = 1);
+                        if (closeDrawer && Navigator.of(context).canPop()) {
+                          Navigator.of(context).pop();
+                        }
+                      },
+                    ),
+                    _StaffNavRow(
+                      icon: Icons.notifications_none_outlined,
+                      label: unreadCount > 0
+                          ? '${l10n.navNotifications} ($unreadCount)'
+                          : l10n.navNotifications,
+                      active: _selectedIdx == 2,
+                      onTap: () {
+                        setState(() => _selectedIdx = 2);
+                        if (closeDrawer && Navigator.of(context).canPop()) {
+                          Navigator.of(context).pop();
+                        }
+                      },
+                    ),
+                    _StaffNavRow(
+                      icon: Icons.person_outline,
+                      label: 'My Profile',
+                      active: _selectedIdx == 3,
+                      onTap: () {
+                        setState(() => _selectedIdx = 3);
+                        if (closeDrawer && Navigator.of(context).canPop()) {
+                          Navigator.of(context).pop();
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isDesktop = constraints.maxWidth >= 900;
+        if (isDesktop) {
+          return Scaffold(
+            body: Row(
+              children: [
+                buildSidebar(),
+                Expanded(
+                  child: Column(
+                    children: [
+                      AppBar(
+                        automaticallyImplyLeading: false,
+                        title: Text(l10n.portalStaff),
+                        actions: [
+                          const SyncStatusPill(),
+                          IconButton(
+                            tooltip: l10n.languageSwitch,
+                            onPressed: () =>
+                                ref.read(localeProvider.notifier).toggle(),
+                            icon: const Icon(Icons.translate),
+                          ),
+                          IconButton(
+                            tooltip: l10n.signOutAction,
+                            onPressed: () => ref
+                                .read(authControllerProvider.notifier)
+                                .signOut(),
+                            icon: const Icon(Icons.logout),
+                          ),
+                        ],
+                      ),
+                      Expanded(child: buildBody()),
+                    ],
+                  ),
+                ),
+              ],
             ),
-            label: 'Alerts',
+          );
+        }
+
+        return Scaffold(
+          appBar: AppBar(
+            title: Row(
+              children: [
+                const SksLogo(size: 28),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    l10n.portalStaff,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SyncStatusPill(),
+              ],
+            ),
+            actions: [
+              IconButton(
+                tooltip: l10n.languageSwitch,
+                onPressed: () => ref.read(localeProvider.notifier).toggle(),
+                icon: const Icon(Icons.translate),
+              ),
+              IconButton(
+                tooltip: l10n.signOutAction,
+                onPressed: () =>
+                    ref.read(authControllerProvider.notifier).signOut(),
+                icon: const Icon(Icons.logout),
+              ),
+            ],
           ),
-          const NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            label: 'Profile',
+          drawer: Drawer(child: buildSidebar(closeDrawer: true)),
+          body: buildBody(),
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: _selectedIdx > 3 ? 0 : _selectedIdx,
+            onDestinationSelected: (idx) => setState(() => _selectedIdx = idx),
+            destinations: [
+              const NavigationDestination(
+                  icon: Icon(Icons.home_outlined), label: 'Dashboard'),
+              const NavigationDestination(
+                  icon: Icon(Icons.history), label: 'History'),
+              NavigationDestination(
+                icon: Badge(
+                  isLabelVisible: unreadCount > 0,
+                  label: Text('$unreadCount'),
+                  child: const Icon(Icons.notifications_none_outlined),
+                ),
+                label: 'Alerts',
+              ),
+              const NavigationDestination(
+                  icon: Icon(Icons.person_outline), label: 'Profile'),
+            ],
           ),
-        ],
+        );
+      },
+    );
+  }
+}
+
+class _StaffNavRow extends StatelessWidget {
+  const _StaffNavRow({
+    required this.icon,
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+        decoration: BoxDecoration(
+          color: active ? const Color(0x1AFFFFFF) : const Color(0x00000000),
+          border: Border(
+            left: BorderSide(
+              color: active ? SksColors.positive : const Color(0x00000000),
+              width: 3,
+            ),
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              icon,
+              size: 18,
+              color: active ? SksColors.positive : SksColors.textSecondaryDark,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: active
+                      ? const Color(0xFFFFFFFF)
+                      : SksColors.textSecondaryDark,
+                  fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
 class _MetricTile extends StatelessWidget {
-  const _MetricTile(this.label, this.value);
+  const _MetricTile(this.label, this.value, {this.accent});
   final String label;
   final String value;
+  final Color? accent;
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 170,
+      width: 180,
       child: Card(
         child: Padding(
           padding: const EdgeInsets.all(14),
@@ -510,11 +827,11 @@ class _MetricTile extends StatelessWidget {
               const SizedBox(height: 6),
               Text(
                 value,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
-                  color: SksColors.inkNavy,
-                  fontFeatures: [FontFeature.tabularFigures()],
+                  color: accent ?? SksColors.inkNavy,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
             ],

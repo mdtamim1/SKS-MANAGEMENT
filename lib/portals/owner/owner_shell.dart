@@ -21,8 +21,10 @@ import '../../features/ledger/presentation/widgets/expense_dialogs.dart';
 import '../../features/ledger/presentation/widgets/job_dialogs.dart';
 import '../../features/notifications/presentation/notification_providers.dart';
 import '../../features/notifications/presentation/views/notifications_inbox_view.dart';
+import '../../features/workforce/domain/workforce_models.dart';
 import '../../features/workforce/presentation/views/approvals_and_audit_view.dart';
 import '../../features/workforce/presentation/views/payroll_and_drawings_view.dart';
+import '../../features/workforce/presentation/widgets/payroll_dialogs.dart';
 import '../../features/workforce/presentation/workforce_providers.dart';
 import '../../l10n/app_localizations.dart';
 import '../../shared/widgets/sks_logo.dart';
@@ -72,30 +74,43 @@ class _OwnerShellState extends ConsumerState<OwnerShell> {
     ref.watch(ledgerRealtimeSyncProvider);
     final pendingApprovals = ref.watch(pendingApprovalCountProvider);
     final unreadNotifs = ref.watch(unreadNotificationCountProvider);
+    final pendingSalariesCount = (ref.watch(staffFinancialsProvider).asData?.value ??
+            const <StaffFinancialSummary>[])
+        .where((s) => s.payablePaisa > 0)
+        .length;
 
     final l10n = AppLocalizations.of(context)!;
-    final items = [
-      (Icons.dashboard_outlined, l10n.navOverview), // 0
-      (Icons.account_balance_outlined, l10n.navOwners), // 1
-      (Icons.engineering_outlined, l10n.navManagers), // 2
-      (Icons.groups_outlined, l10n.navStaff), // 3
-      (Icons.trending_up_outlined, l10n.navWorkIncome), // 4
-      (Icons.receipt_long_outlined, l10n.navWorkExpenses), // 5
-      (Icons.account_balance_wallet_outlined, l10n.navWallets), // 6
-      (Icons.payments_outlined, l10n.navPayroll), // 7
-      (
+    // Key index mapping kept consistent with OwnerOverviewView navigation callbacks:
+    // 0: Dashboard, 1: Owners, 2: Managers, 3: Staff, 4: Our Works, 5: Expenses,
+    // 6: Wallets, 7: Payroll & Staff Panel, 8: Notifications, 9: Audit, 10: Manager Panel
+    final items = <int, (IconData, String)>{
+      0: (Icons.dashboard_outlined, l10n.navOverview),
+      1: (Icons.account_balance_outlined, l10n.navOwners),
+      2: (Icons.engineering_outlined, l10n.navManagers),
+      3: (Icons.groups_outlined, l10n.navStaff),
+      4: (Icons.work_outline, l10n.navWorkIncome),
+      5: (Icons.receipt_long_outlined, l10n.navWorkExpenses),
+      6: (Icons.account_balance_wallet_outlined, l10n.navWallets),
+      7: (
+        Icons.payments_outlined,
+        pendingSalariesCount > 0
+            ? '${l10n.navPayroll} ($pendingSalariesCount)'
+            : l10n.navPayroll,
+      ),
+      8: (
         Icons.notifications_none_outlined,
         unreadNotifs > 0
             ? '${l10n.navNotifications} ($unreadNotifs)'
             : l10n.navNotifications,
-      ), // 8
-      (
+      ),
+      9: (
         Icons.fact_check_outlined,
         pendingApprovals > 0
             ? '${l10n.navAudit} ($pendingApprovals)'
             : l10n.navAudit,
-      ), // 9
-    ];
+      ),
+      10: (Icons.manage_accounts_outlined, l10n.panelManager),
+    };
 
     return CallbackShortcuts(
       bindings: {
@@ -130,8 +145,8 @@ class _OwnerShellState extends ConsumerState<OwnerShell> {
             final mobileSelectedIdx = switch (_selectedIdx) {
               0 => 0,
               4 => 1,
-              5 => 2,
-              6 => 3,
+              10 => 2,
+              7 => 3,
               _ => 4,
             };
 
@@ -139,6 +154,14 @@ class _OwnerShellState extends ConsumerState<OwnerShell> {
               appBar: PreferredSize(
                 preferredSize: const Size.fromHeight(60),
                 child: _buildTopBar(context, l10n, isDesktop: false),
+              ),
+              drawer: Drawer(
+                child: _buildDesktopSidebar(
+                  context,
+                  l10n,
+                  items,
+                  closeDrawerOnTap: true,
+                ),
               ),
               body: _buildActiveView(context, l10n),
               bottomNavigationBar: NavigationBar(
@@ -150,29 +173,29 @@ class _OwnerShellState extends ConsumerState<OwnerShell> {
                     case 1:
                       _navigateTo(4);
                     case 2:
-                      _navigateTo(5);
+                      _navigateTo(10);
                     case 3:
-                      _navigateTo(6);
+                      _navigateTo(7);
                     case 4:
                       _showMoreMenu(context, items);
                   }
                 },
                 destinations: [
                   NavigationDestination(
-                    icon: Icon(items[0].$1),
+                    icon: Icon(items[0]!.$1),
                     label: l10n.navOverview,
                   ),
                   NavigationDestination(
-                    icon: Icon(items[4].$1),
-                    label: 'Work',
+                    icon: Icon(items[4]!.$1),
+                    label: 'Works',
                   ),
                   NavigationDestination(
-                    icon: Icon(items[5].$1),
-                    label: 'Vouchers',
+                    icon: Icon(items[10]!.$1),
+                    label: 'Manager',
                   ),
                   NavigationDestination(
-                    icon: Icon(items[6].$1),
-                    label: 'Wallets',
+                    icon: Icon(items[7]!.$1),
+                    label: 'Staff Pay',
                   ),
                   const NavigationDestination(
                     icon: Icon(Icons.menu),
@@ -189,40 +212,42 @@ class _OwnerShellState extends ConsumerState<OwnerShell> {
 
   void _showMoreMenu(
     BuildContext context,
-    List<(IconData, String)> items,
+    Map<int, (IconData, String)> items,
   ) {
-    final extraIndices = [1, 2, 3, 7, 8, 9];
+    final extraIndices = [1, 2, 3, 5, 6, 8, 9];
     showModalBottomSheet<void>(
       context: context,
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 14, 16, 8),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'MORE WORKSPACE MODULES',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: SksColors.textMuted,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 14, 16, 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'PANELS & WORKSPACE MODULES',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: SksColors.textMuted,
+                    ),
                   ),
                 ),
               ),
-            ),
-            for (final idx in extraIndices)
-              ListTile(
-                leading: Icon(items[idx].$1),
-                title: Text(items[idx].$2),
-                selected: _selectedIdx == idx,
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  _navigateTo(idx);
-                },
-              ),
-          ],
+              for (final idx in extraIndices)
+                ListTile(
+                  leading: Icon(items[idx]!.$1),
+                  title: Text(items[idx]!.$2),
+                  selected: _selectedIdx == idx,
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    _navigateTo(idx);
+                  },
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -253,6 +278,10 @@ class _OwnerShellState extends ConsumerState<OwnerShell> {
           isSuperAdmin: false,
           extraReportHeader: const _ReportsAndPnlView(),
         ),
+      10 => _OwnerManagerPanelView(
+          currentUserId: widget.auth.profile.id,
+          onNavigate: _navigateTo,
+        ),
       _ => OwnerOverviewView(onNavigate: _navigateTo),
     };
   }
@@ -260,114 +289,145 @@ class _OwnerShellState extends ConsumerState<OwnerShell> {
   Widget _buildDesktopSidebar(
     BuildContext context,
     AppLocalizations l10n,
-    List<(IconData, String)> items,
-  ) {
+    Map<int, (IconData, String)> items, {
+    bool closeDrawerOnTap = false,
+  }) {
+    final sections = <({String? header, List<int> indices})>[
+      (header: null, indices: [0]),
+      (header: l10n.panelOwner.toUpperCase(), indices: [4, 5, 6, 1, 9]),
+      (header: l10n.panelManager.toUpperCase(), indices: [10, 2]),
+      (header: l10n.panelStaff.toUpperCase(), indices: [7, 3]),
+      (header: 'SYSTEM', indices: [8]),
+    ];
+
     return Container(
       width: 248,
       color: SksColors.inkNavy,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                const SksLogo(size: 34, variant: SksLogoVariant.reversed),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        l10n.appTitle,
-                        style: const TextStyle(
-                          color: Color(0xFFFFFFFF),
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13,
-                        ),
-                      ),
-                      const Text(
-                        'OWNER PORTAL',
-                        style: TextStyle(
-                          color: SksColors.brassDark,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 10,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const Divider(color: SksColors.borderDark, height: 1),
-          Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              itemCount: items.length,
-              itemBuilder: (context, i) {
-                final active = _selectedIdx == i;
-                return InkWell(
-                  onTap: () => _navigateTo(i),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 11,
-                    ),
-                    decoration: BoxDecoration(
-                      color: active
-                          ? const Color(0x1AFFFFFF)
-                          : const Color(0x00000000),
-                      border: Border(
-                        left: BorderSide(
-                          color: active
-                              ? SksColors.brassDark
-                              : const Color(0x00000000),
-                          width: 3,
-                        ),
-                      ),
-                    ),
-                    child: Row(
+      child: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  const SksLogo(size: 34, variant: SksLogoVariant.reversed),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(
-                          items[i].$1,
-                          size: 18,
-                          color: active
-                              ? SksColors.brassDark
-                              : SksColors.textSecondaryDark,
+                        Text(
+                          l10n.appTitle,
+                          style: const TextStyle(
+                            color: Color(0xFFFFFFFF),
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
+                          ),
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            items[i].$2,
-                            style: TextStyle(
-                              color: active
-                                  ? const Color(0xFFFFFFFF)
-                                  : SksColors.textSecondaryDark,
-                              fontWeight:
-                                  active ? FontWeight.w600 : FontWeight.w400,
-                              fontSize: 13,
-                            ),
+                        const Text(
+                          'OWNER PORTAL',
+                          style: TextStyle(
+                            color: SksColors.brassDark,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 10,
                           ),
                         ),
                       ],
                     ),
                   ),
-                );
-              },
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(14),
-            child: Text(
-              '${widget.auth.profile.fullName}\n${widget.auth.profile.staffCode} • ${widget.auth.session.slot.dbValue}',
-              style: const TextStyle(
-                color: SksColors.textSecondaryDark,
-                fontSize: 11.5,
+                ],
               ),
             ),
-          ),
-        ],
+            const Divider(color: SksColors.borderDark, height: 1),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                children: [
+                  for (final sec in sections) ...[
+                    if (sec.header != null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                        child: Text(
+                          sec.header!,
+                          style: const TextStyle(
+                            color: SksColors.brassDark,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.7,
+                          ),
+                        ),
+                      ),
+                    for (final i in sec.indices)
+                      InkWell(
+                        onTap: () {
+                          _navigateTo(i);
+                          if (closeDrawerOnTap && Navigator.of(context).canPop()) {
+                            Navigator.of(context).pop();
+                          }
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _selectedIdx == i
+                                ? const Color(0x1AFFFFFF)
+                                : const Color(0x00000000),
+                            border: Border(
+                              left: BorderSide(
+                                color: _selectedIdx == i
+                                    ? SksColors.brassDark
+                                    : const Color(0x00000000),
+                                width: 3,
+                              ),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                items[i]!.$1,
+                                size: 18,
+                                color: _selectedIdx == i
+                                    ? SksColors.brassDark
+                                    : SksColors.textSecondaryDark,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  items[i]!.$2,
+                                  style: TextStyle(
+                                    color: _selectedIdx == i
+                                        ? const Color(0xFFFFFFFF)
+                                        : SksColors.textSecondaryDark,
+                                    fontWeight: _selectedIdx == i
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Text(
+                '${widget.auth.profile.fullName}\n${widget.auth.profile.staffCode} • ${widget.auth.session.slot.dbValue}',
+                style: const TextStyle(
+                  color: SksColors.textSecondaryDark,
+                  fontSize: 11.5,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -389,6 +449,13 @@ class _OwnerShellState extends ConsumerState<OwnerShell> {
       child: Row(
         children: [
           if (!isDesktop) ...[
+            Builder(
+              builder: (ctx) => IconButton(
+                tooltip: 'Panels',
+                onPressed: () => Scaffold.of(ctx).openDrawer(),
+                icon: const Icon(Icons.menu),
+              ),
+            ),
             const SksLogo(size: 30),
             const SizedBox(width: 10),
           ],
@@ -438,6 +505,253 @@ class _OwnerShellState extends ConsumerState<OwnerShell> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _OwnerManagerPanelView extends ConsumerWidget {
+  const _OwnerManagerPanelView({
+    required this.currentUserId,
+    required this.onNavigate,
+  });
+
+  final String currentUserId;
+  final void Function(int navIdx, {String? jobId}) onNavigate;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final wallets =
+        ref.watch(walletsProvider).asData?.value ?? const <WalletBalance>[];
+    final jobs =
+        ref.watch(jobsProvider).asData?.value ?? const <JobProfitSummary>[];
+    final staffList = ref.watch(staffFinancialsProvider).asData?.value ??
+        const <StaffFinancialSummary>[];
+    final pendingStaff =
+        staffList.where((s) => s.payablePaisa > 0 && s.status == 'active').toList();
+    final totalPending = pendingStaff.fold<int>(0, (s, p) => s + p.payablePaisa);
+
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        Card(
+          color: SksColors.managerSlate,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Icon(Icons.manage_accounts_outlined,
+                    color: Color(0xFFFFFFFF), size: 28),
+                const Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'MANAGER OPERATIONS & SITE HISHAB PANEL',
+                      style: TextStyle(
+                        color: Color(0xFFFFFFFF),
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                      ),
+                    ),
+                    Text(
+                      'Owner view into Daily Field Works, Wallets & Joint Staff Salary Queue',
+                      style: TextStyle(
+                        color: Color(0xFFD9D6CE),
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(backgroundColor: SksColors.brass),
+                      onPressed: () => showCreateJobDialog(context, ref),
+                      icon: const Icon(Icons.add_task_outlined, size: 16),
+                      label: const Text('New Work Bite'),
+                    ),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFFFFFFFF),
+                        side: const BorderSide(color: Color(0x55FFFFFF)),
+                      ),
+                      onPressed: () => showCreateExpenseDialog(
+                        context,
+                        ref,
+                        isManager: false,
+                      ),
+                      icon: const Icon(Icons.receipt_long_outlined, size: 16),
+                      label: const Text('Record Cost / Invest'),
+                    ),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFFFFFFFF),
+                        side: const BorderSide(color: Color(0x55FFFFFF)),
+                      ),
+                      onPressed: () => onNavigate(4),
+                      icon: const Icon(Icons.work_outline, size: 16),
+                      label: const Text('Open Our Works'),
+                    ),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFFFFFFFF),
+                        side: const BorderSide(color: Color(0x55FFFFFF)),
+                      ),
+                      onPressed: () => onNavigate(7),
+                      icon: const Icon(Icons.payments_outlined, size: 16),
+                      label: const Text('Manage Salaries'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Card(
+          color: pendingStaff.isEmpty ? SksColors.positiveBg : SksColors.warningBg,
+          child: ListTile(
+            leading: Icon(
+              pendingStaff.isEmpty
+                  ? Icons.check_circle_outline
+                  : Icons.notifications_active_outlined,
+              color: pendingStaff.isEmpty ? SksColors.positive : SksColors.warning,
+            ),
+            title: Text(
+              pendingStaff.isEmpty
+                  ? 'All monthly staff salaries are settled'
+                  : '${pendingStaff.length} Pending Salary Payout(s) • ${Money(totalPending).format()}',
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            subtitle: const Text(
+              'Both Owner and Manager can sync 1st-of-month salaries and pay staff directly.',
+            ),
+            trailing: Wrap(
+              spacing: 8,
+              children: [
+                OutlinedButton(
+                  onPressed: () async {
+                    final res = await ref
+                        .read(workforceRepositoryProvider)
+                        .syncMonthlyPendingPayroll();
+                    invalidateAllLedgerProviders(ref.invalidate);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            'Synced ${res['accrued_count']} pending monthly salary accrual(s).',
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                  child: const Text('Sync 1st-of-Month'),
+                ),
+                FilledButton(
+                  onPressed: () => onNavigate(7),
+                  child: const Text('Open Payroll'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        const Text(
+          'PENDING STAFF SALARIES (QUICK PAY)',
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            color: SksColors.textMuted,
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (pendingStaff.isEmpty)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(14),
+              child: Text('No pending employee salaries right now.'),
+            ),
+          )
+        else
+          for (final s in pendingStaff)
+            Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                title: Text('${s.fullName} (${s.staffCode})'),
+                subtitle: Text(
+                  'Rate: ${s.currentMonthlyRate.format()} • Paid Total: ${s.totalPaid.format()}',
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      s.payable.format(),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: SksColors.warning,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    if (s.profileId != currentUserId)
+                      FilledButton(
+                        onPressed: () => showExecutePayoutDialog(
+                          context,
+                          ref,
+                          staffList: staffList,
+                          wallets: wallets,
+                          currentUserId: currentUserId,
+                          initialPerson: s,
+                        ),
+                        child: const Text('Pay Salary'),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+        const SizedBox(height: 16),
+        const Text(
+          'OUR WORKS — RECENT WORK BITES',
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            color: SksColors.textMuted,
+          ),
+        ),
+        const SizedBox(height: 8),
+        for (final j in jobs.take(5))
+          Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              title: Text('${j.jobCode} • ${j.title}'),
+              subtitle: Text(
+                'Budget ${j.revenue.format()} • Invest ${j.totalCost.format()} • Collected ${j.collected.format()}',
+              ),
+              trailing: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    'Profit ${j.netProfit.format(showPlusSign: true)}',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: j.netProfitPPaisa >= 0
+                          ? SksColors.positive
+                          : SksColors.negative,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  StatusBadge(status: j.status),
+                ],
+              ),
+              onTap: () => onNavigate(4, jobId: j.jobId),
+            ),
+          ),
+      ],
     );
   }
 }

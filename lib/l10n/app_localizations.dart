@@ -350,7 +350,7 @@ abstract class AppLocalizations {
   /// No description provided for @navOverview.
   ///
   /// In en, this message translates to:
-  /// **'Overview'**
+  /// **'Dashboard'**
   String get navOverview;
 
   /// No description provided for @navOwners.
@@ -374,7 +374,7 @@ abstract class AppLocalizations {
   /// No description provided for @navWorkIncome.
   ///
   /// In en, this message translates to:
-  /// **'Work Income'**
+  /// **'Our Works & Income'**
   String get navWorkIncome;
 
   /// No description provided for @navWorkExpenses.
@@ -419,10 +419,40 @@ abstract class AppLocalizations {
   /// **'User & Role Directory'**
   String get navUsers;
 
+  /// No description provided for @panelOwner.
+  ///
+  /// In en, this message translates to:
+  /// **'Owner Panel'**
+  String get panelOwner;
+
+  /// No description provided for @panelManager.
+  ///
+  /// In en, this message translates to:
+  /// **'Manager Panel'**
+  String get panelManager;
+
+  /// No description provided for @panelStaff.
+  ///
+  /// In en, this message translates to:
+  /// **'Staff Panel'**
+  String get panelStaff;
+
+  /// No description provided for @pendingSalaryLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Pending Salary'**
+  String get pendingSalaryLabel;
+
+  /// No description provided for @paidSalaryLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Paid Salary'**
+  String get paidSalaryLabel;
+
   /// No description provided for @phaseNoticeBody.
   ///
   /// In en, this message translates to:
-  /// **'Core module unlocked in Phase 3; full ledger workflows activate in Phases 4–5.'**
+  /// **'TallyKhata Work Bites & Automated Payroll active.'**
   String get phaseNoticeBody;
 
   /// No description provided for @languageSwitch.

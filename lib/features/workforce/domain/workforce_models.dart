@@ -32,6 +32,8 @@ class StaffFinancialSummary {
     required this.totalEarnedPaisa,
     required this.remainingAdvancePaisa,
     required this.payablePaisa,
+    this.totalPaidPaisa = 0,
+    this.latestPayrollMonth,
     this.designation,
     this.lastSalaryCashPaisa,
     this.lastSalaryGrossPaisa,
@@ -55,11 +57,14 @@ class StaffFinancialSummary {
   final int totalEarnedPaisa;
   final int remainingAdvancePaisa;
   final int payablePaisa;
+  final int totalPaidPaisa;
+  final String? latestPayrollMonth;
 
   Money get currentMonthlyRate => Money(currentMonthlyRatePaisa);
   Money get totalEarned => Money(totalEarnedPaisa);
   Money get remainingAdvance => Money(remainingAdvancePaisa);
   Money get payable => Money(payablePaisa);
+  Money get totalPaid => Money(totalPaidPaisa);
   Money? get lastSalaryCash =>
       lastSalaryCashPaisa != null ? Money(lastSalaryCashPaisa!) : null;
 
@@ -83,6 +88,8 @@ class StaffFinancialSummary {
       remainingAdvancePaisa:
           (json['remaining_advance_paisa'] as num?)?.toInt() ?? 0,
       payablePaisa: (json['payable_paisa'] as num?)?.toInt() ?? 0,
+      totalPaidPaisa: (json['total_paid_paisa'] as num?)?.toInt() ?? 0,
+      latestPayrollMonth: json['latest_payroll_month'] as String?,
     );
   }
 }

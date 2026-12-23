@@ -141,7 +141,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get adminResetPassword => 'Reset Password';
 
   @override
-  String get navOverview => 'Overview';
+  String get navOverview => 'Dashboard';
 
   @override
   String get navOwners => 'Owners';
@@ -153,7 +153,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get navStaff => 'Staff / Employees';
 
   @override
-  String get navWorkIncome => 'Work Income';
+  String get navWorkIncome => 'Our Works & Income';
 
   @override
   String get navWorkExpenses => 'Work Expenses & Investments';
@@ -177,8 +177,23 @@ class AppLocalizationsEn extends AppLocalizations {
   String get navUsers => 'User & Role Directory';
 
   @override
+  String get panelOwner => 'Owner Panel';
+
+  @override
+  String get panelManager => 'Manager Panel';
+
+  @override
+  String get panelStaff => 'Staff Panel';
+
+  @override
+  String get pendingSalaryLabel => 'Pending Salary';
+
+  @override
+  String get paidSalaryLabel => 'Paid Salary';
+
+  @override
   String get phaseNoticeBody =>
-      'Core module unlocked in Phase 3; full ledger workflows activate in Phases 4–5.';
+      'TallyKhata Work Bites & Automated Payroll active.';
 
   @override
   String get languageSwitch => 'EN / বাংলা';

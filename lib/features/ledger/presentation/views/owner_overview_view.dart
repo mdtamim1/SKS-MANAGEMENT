@@ -6,6 +6,7 @@ import '../../../../core/theme/sks_tokens.dart';
 import '../../../../shared/widgets/tactile_3d_card.dart';
 import '../../domain/ledger_models.dart';
 import '../ledger_providers.dart';
+import '../widgets/tallykhata_summary_banners.dart';
 import '../widgets/attribution_chip.dart';
 import '../widgets/expense_dialogs.dart';
 import '../widgets/job_dialogs.dart';
@@ -65,6 +66,10 @@ class OwnerOverviewView extends ConsumerWidget {
             const SizedBox(height: 12),
             const LinearProgressIndicator(),
           ],
+          const SizedBox(height: 16),
+          const PendingSalaryOverviewBanner(),
+          const SizedBox(height: 12),
+          const TallyKhataOverviewWorksBanner(),
           const SizedBox(height: 16),
           _KpiStrip(pnl: pnl),
           const SizedBox(height: 20),

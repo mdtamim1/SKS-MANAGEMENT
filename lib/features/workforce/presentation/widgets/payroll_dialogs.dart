@@ -1300,6 +1300,8 @@ class _StaffProfileSheetBodyState
           runSpacing: 10,
           children: [
             _MiniStat('Present Salary', s.currentMonthlyRate.format()),
+            _MiniStat('Pending Salary', s.payable.format()),
+            _MiniStat('Paid Total', s.totalPaid.format()),
             _MiniStat(
               'Last Salary Paid',
               s.lastSalaryCash != null
@@ -1308,7 +1310,6 @@ class _StaffProfileSheetBodyState
             ),
             _MiniStat('Total Earned', s.totalEarned.format()),
             _MiniStat('Remaining Advance', s.remainingAdvance.format()),
-            _MiniStat('Net Payable', s.payable.format()),
           ],
         ),
         const SizedBox(height: 12),
@@ -1316,7 +1317,8 @@ class _StaffProfileSheetBodyState
           spacing: 8,
           runSpacing: 8,
           children: [
-            if (!widget.isManager) ...[
+            if (!widget.isManager ||
+                (s.role == 'staff' && s.profileId != widget.currentUserId)) ...[
               OutlinedButton.icon(
                 onPressed: () => showSetSalaryRateDialog(
                   context,

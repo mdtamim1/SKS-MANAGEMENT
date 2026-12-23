@@ -7,11 +7,14 @@ import '../../../../core/theme/sks_tokens.dart';
 import '../../data/csv_export_stub.dart'
     if (dart.library.js_interop) '../../data/csv_export_web.dart';
 import '../../domain/ledger_models.dart';
+import '../../../workforce/domain/workforce_models.dart';
 import '../../../workforce/presentation/widgets/password_edit_dialog.dart';
+import '../../../workforce/presentation/workforce_providers.dart';
 import '../ledger_providers.dart';
 import '../widgets/attribution_chip.dart';
 import '../widgets/expense_dialogs.dart';
 import '../widgets/job_dialogs.dart';
+import '../widgets/work_bite_cards.dart';
 
 class WorkIncomeView extends ConsumerStatefulWidget {
   const WorkIncomeView({
@@ -31,6 +34,7 @@ class _WorkIncomeViewState extends ConsumerState<WorkIncomeView> {
   final _searchCtrl = TextEditingController();
   String _statusFilter = 'all';
   String? _selectedJobId;
+  bool _biteView = true;
 
   @override
   void initState() {
@@ -102,6 +106,8 @@ class _WorkIncomeViewState extends ConsumerState<WorkIncomeView> {
         ref.watch(ownerPositionsProvider).asData?.value ?? const <OwnerPosition>[];
     final allExpenses =
         ref.watch(expensesProvider).asData?.value ?? const <ExpenseRecord>[];
+    final staff =
+        ref.watch(staffFinancialsProvider).asData?.value ?? const <StaffFinancialSummary>[];
 
     final allJobs = jobsAsync.asData?.value ?? const <JobProfitSummary>[];
     final agingByJob = <String, ReceivableAgingItem>{
@@ -132,12 +138,19 @@ class _WorkIncomeViewState extends ConsumerState<WorkIncomeView> {
         _Toolbar(
           searchCtrl: _searchCtrl,
           statusFilter: _statusFilter,
+          biteView: _biteView,
           onSearchChanged: (_) => setState(() {}),
           onStatusChanged: (v) => setState(() => _statusFilter = v),
+          onToggleView: (v) => setState(() => _biteView = v),
           onNewJob: () => showCreateJobDialog(context, ref),
           onExportCsv: () => _exportCsv(filtered),
         ),
         const Divider(height: 1),
+        TallyKhataWorkConnectionBar(
+          jobs: allJobs,
+          pnl: pnl,
+          staff: staff,
+        ),
         if (jobsAsync.isLoading) const LinearProgressIndicator(),
         Expanded(
           child: LayoutBuilder(
@@ -169,12 +182,39 @@ class _WorkIncomeViewState extends ConsumerState<WorkIncomeView> {
                         alignment: Alignment.topLeft,
                         child: SingleChildScrollView(
                           padding: const EdgeInsets.all(16),
-                          child: _JobsDataTable(
-                            jobs: filtered,
-                            agingByJob: agingByJob,
-                            selectedJobId: selectedJob?.jobId,
-                            onSelect: (j) => setState(() => _selectedJobId = j.jobId),
-                          ),
+                          child: _biteView
+                              ? WorkBiteGrid(
+                                  jobs: filtered,
+                                  agingByJob: agingByJob,
+                                  selectedJobId: selectedJob?.jobId,
+                                  onSelect: (j) =>
+                                      setState(() => _selectedJobId = j.jobId),
+                                  onAddInvest: (j) => showCreateExpenseDialog(
+                                    context,
+                                    ref,
+                                    isManager: widget.isManager,
+                                    presetJobId: j.jobId,
+                                  ),
+                                  onCollect: (j) => showRecordCollectionDialog(
+                                    context,
+                                    ref,
+                                    job: j,
+                                    wallets: wallets,
+                                  ),
+                                  onAddBill: (j) => showAddJobBillDialog(
+                                    context,
+                                    ref,
+                                    job: j,
+                                    people: people,
+                                  ),
+                                )
+                              : _JobsDataTable(
+                                  jobs: filtered,
+                                  agingByJob: agingByJob,
+                                  selectedJobId: selectedJob?.jobId,
+                                  onSelect: (j) =>
+                                      setState(() => _selectedJobId = j.jobId),
+                                ),
                         ),
                       ),
                     ),
@@ -204,42 +244,71 @@ class _WorkIncomeViewState extends ConsumerState<WorkIncomeView> {
                 );
               }
 
-              return ListView.separated(
+              void openMobileSheet(JobProfitSummary job) {
+                showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  builder: (ctx) => DraggableScrollableSheet(
+                    initialChildSize: 0.85,
+                    minChildSize: 0.5,
+                    maxChildSize: 0.95,
+                    expand: false,
+                    builder: (_, ctrl) => _JobDetailPanel(
+                      job: job,
+                      aging: agingByJob[job.jobId],
+                      expenses: allExpenses
+                          .where((e) => e.jobId == job.jobId)
+                          .toList(),
+                      wallets: wallets,
+                      people: people,
+                      pnl: pnl,
+                      owners: owners,
+                      isManager: widget.isManager,
+                      scrollController: ctrl,
+                    ),
+                  ),
+                );
+              }
+
+              return SingleChildScrollView(
                 padding: const EdgeInsets.all(14),
-                itemCount: filtered.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 10),
-                itemBuilder: (context, index) {
-                  final job = filtered[index];
-                  return _MobileJobCard(
-                    job: job,
-                    aging: agingByJob[job.jobId],
-                    onTap: () {
-                      showModalBottomSheet<void>(
-                        context: context,
-                        isScrollControlled: true,
-                        builder: (ctx) => DraggableScrollableSheet(
-                          initialChildSize: 0.85,
-                          minChildSize: 0.5,
-                          maxChildSize: 0.95,
-                          expand: false,
-                          builder: (_, ctrl) => _JobDetailPanel(
-                            job: job,
-                            aging: agingByJob[job.jobId],
-                            expenses: allExpenses
-                                .where((e) => e.jobId == job.jobId)
-                                .toList(),
-                            wallets: wallets,
-                            people: people,
-                            pnl: pnl,
-                            owners: owners,
-                            isManager: widget.isManager,
-                            scrollController: ctrl,
-                          ),
+                child: _biteView
+                    ? WorkBiteGrid(
+                        jobs: filtered,
+                        agingByJob: agingByJob,
+                        selectedJobId: _selectedJobId,
+                        onSelect: openMobileSheet,
+                        onAddInvest: (j) => showCreateExpenseDialog(
+                          context,
+                          ref,
+                          isManager: widget.isManager,
+                          presetJobId: j.jobId,
                         ),
-                      );
-                    },
-                  );
-                },
+                        onCollect: (j) => showRecordCollectionDialog(
+                          context,
+                          ref,
+                          job: j,
+                          wallets: wallets,
+                        ),
+                        onAddBill: (j) => showAddJobBillDialog(
+                          context,
+                          ref,
+                          job: j,
+                          people: people,
+                        ),
+                      )
+                    : Column(
+                        children: [
+                          for (final job in filtered) ...[
+                            _MobileJobCard(
+                              job: job,
+                              aging: agingByJob[job.jobId],
+                              onTap: () => openMobileSheet(job),
+                            ),
+                            const SizedBox(height: 10),
+                          ],
+                        ],
+                      ),
               );
             },
           ),
@@ -253,16 +322,20 @@ class _Toolbar extends StatelessWidget {
   const _Toolbar({
     required this.searchCtrl,
     required this.statusFilter,
+    required this.biteView,
     required this.onSearchChanged,
     required this.onStatusChanged,
+    required this.onToggleView,
     required this.onNewJob,
     required this.onExportCsv,
   });
 
   final TextEditingController searchCtrl;
   final String statusFilter;
+  final bool biteView;
   final ValueChanged<String> onSearchChanged;
   final ValueChanged<String> onStatusChanged;
+  final ValueChanged<bool> onToggleView;
   final VoidCallback onNewJob;
   final VoidCallback onExportCsv;
 
@@ -283,7 +356,7 @@ class _Toolbar extends StatelessWidget {
               decoration: const InputDecoration(
                 isDense: true,
                 prefixIcon: Icon(Icons.search, size: 18),
-                hintText: 'Search jobs...',
+                hintText: 'Search works & jobs...',
               ),
             ),
           ),
@@ -299,10 +372,26 @@ class _Toolbar extends StatelessWidget {
               if (v != null) onStatusChanged(v);
             },
           ),
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(
+                value: true,
+                icon: Icon(Icons.grid_view_rounded, size: 15),
+                label: Text('Work Bites'),
+              ),
+              ButtonSegment(
+                value: false,
+                icon: Icon(Icons.table_rows_outlined, size: 15),
+                label: Text('Table'),
+              ),
+            ],
+            selected: {biteView},
+            onSelectionChanged: (s) => onToggleView(s.first),
+          ),
           FilledButton.icon(
             onPressed: onNewJob,
             icon: const Icon(Icons.add_task_outlined, size: 16),
-            label: const Text('New Job'),
+            label: const Text('New Work Bite'),
           ),
           OutlinedButton.icon(
             onPressed: onExportCsv,

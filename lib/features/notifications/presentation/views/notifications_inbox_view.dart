@@ -181,8 +181,20 @@ class _NotificationsInboxViewState
                 items: const [
                   DropdownMenuItem(value: 'all', child: Text('All Categories')),
                   DropdownMenuItem(
+                    value: 'pending_salary_alert',
+                    child: Text('Pending Salary Alerts'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'pending_salary_staff',
+                    child: Text('Monthly Pending Salary'),
+                  ),
+                  DropdownMenuItem(
                     value: 'payout_received',
                     child: Text('Payout Receipts'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'salary_rate_updated',
+                    child: Text('Salary Rate Updates'),
                   ),
                   DropdownMenuItem(
                     value: 'approval_requested',
@@ -252,6 +264,10 @@ class _NotificationsInboxViewState
                       final n = filtered[idx];
                       final accent = switch (n.category) {
                         'payout_received' => SksColors.positive,
+                        'pending_salary_alert' ||
+                        'pending_salary_staff' ||
+                        'salary_rate_updated' =>
+                          SksColors.brass,
                         'edit_security_alert' ||
                         'session_displaced' ||
                         'overdue_receivable' =>
