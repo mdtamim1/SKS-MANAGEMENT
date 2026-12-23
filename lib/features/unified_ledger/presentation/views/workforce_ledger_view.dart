@@ -49,6 +49,7 @@ class _WorkforceLedgerViewState extends ConsumerState<WorkforceLedgerView> {
 
   @override
   Widget build(BuildContext context) {
+    final p = SksPalette.of(context);
     final listAsync = ref.watch(staffSummariesProvider(widget.roleType));
     final list = listAsync.asData?.value ?? const <StaffLedgerSummary>[];
     final owners =
@@ -61,14 +62,14 @@ class _WorkforceLedgerViewState extends ConsumerState<WorkforceLedgerView> {
 
     final totalPending = list.fold<int>(
       0,
-      (s, p) => s + (p.pendingBalancePaisa > 0 ? p.pendingBalancePaisa : 0),
+      (s, x) => s + (x.pendingBalancePaisa > 0 ? x.pendingBalancePaisa : 0),
     );
-    final totalPaid = list.fold<int>(0, (s, p) => s + p.totalPaidPaisa);
+    final totalPaid = list.fold<int>(0, (s, x) => s + x.totalPaidPaisa);
 
     final selected = list.isEmpty
         ? null
         : list.firstWhere(
-            (p) => p.id == _selectedId,
+            (x) => x.id == _selectedId,
             orElse: () => list.first,
           );
 
@@ -94,9 +95,9 @@ class _WorkforceLedgerViewState extends ConsumerState<WorkforceLedgerView> {
                       fontFeatures: [FontFeature.tabularFigures()],
                     ),
                   ),
-                  const Text(
-                    'Monthly salaries accrue automatically on the 1st • Paying clears pending to zero',
-                    style: TextStyle(fontSize: 12, color: SksColors.textSecondary),
+                  Text(
+                    'Salaries auto-accrue on the 1st of every month as Pending Due • Owner payments split across owners',
+                    style: TextStyle(fontSize: 12, color: p.textSecondary),
                   ),
                 ],
               ),
@@ -139,7 +140,7 @@ class _WorkforceLedgerViewState extends ConsumerState<WorkforceLedgerView> {
                                 ? Icons.engineering_outlined
                                 : Icons.badge_outlined,
                             size: 40,
-                            color: SksColors.brass,
+                            color: p.brass,
                           ),
                           const SizedBox(height: 10),
                           Text(
@@ -192,12 +193,11 @@ class _WorkforceLedgerViewState extends ConsumerState<WorkforceLedgerView> {
                           ),
                           if (selected != null)
                             Container(
-                              width: 440,
+                              width: 450,
                               decoration: BoxDecoration(
-                                color: Theme.of(context).colorScheme.surface,
+                                color: p.surface,
                                 border: Border(
-                                  left: BorderSide(
-                                      color: Theme.of(context).dividerColor),
+                                  left: BorderSide(color: p.border),
                                 ),
                               ),
                               child: _PersonKhataPanel(
@@ -259,18 +259,19 @@ class _PersonCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final p = SksPalette.of(context);
     final pending = person.pendingBalancePaisa;
     final pendingColor = pending > 0
-        ? SksColors.warning
+        ? p.warning
         : pending < 0
-            ? SksColors.negative
-            : SksColors.positive;
+            ? p.negative
+            : p.positive;
 
     return Card(
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(SksSpacing.radiusMd),
         side: BorderSide(
-          color: selected ? SksColors.brass : Theme.of(context).dividerColor,
+          color: selected ? p.brass : p.border,
           width: selected ? 1.8 : 1.0,
         ),
       ),
@@ -282,9 +283,11 @@ class _PersonCard extends ConsumerWidget {
           child: Row(
             children: [
               CircleAvatar(
-                backgroundColor: person.roleType == 'manager'
-                    ? SksColors.managerSlate
-                    : SksColors.inkNavy,
+                backgroundColor: p.isDark
+                    ? p.surfaceAlt
+                    : (person.roleType == 'manager'
+                        ? SksColors.managerSlate
+                        : SksColors.inkNavy),
                 foregroundColor: const Color(0xFFFFFFFF),
                 child: Text(person.fullName.characters.first.toUpperCase()),
               ),
@@ -305,10 +308,10 @@ class _PersonCard extends ConsumerWidget {
                     const SizedBox(height: 3),
                     Text(
                       'Rate: ${person.monthlyRate.format()} • Paid Total: ${person.totalPaid.format()}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
-                        color: SksColors.textSecondary,
-                        fontFeatures: [FontFeature.tabularFigures()],
+                        color: p.textSecondary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                     const SizedBox(height: 6),
@@ -370,10 +373,10 @@ class _PersonCard extends ConsumerWidget {
                         : pending < 0
                             ? 'ADVANCE OWED'
                             : 'SETTLED',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 9.5,
                       fontWeight: FontWeight.w700,
-                      color: SksColors.textMuted,
+                      color: p.textMuted,
                     ),
                   ),
                   Text(
@@ -408,6 +411,7 @@ class _PersonKhataPanel extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final p = SksPalette.of(context);
     final txnsAsync = ref.watch(staffTxnsProvider(person.id));
     final txns = txnsAsync.asData?.value ?? const <StaffTxn>[];
 
@@ -439,9 +443,7 @@ class _PersonKhataPanel extends ConsumerWidget {
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
-                color: person.pendingBalancePaisa > 0
-                    ? SksColors.warning
-                    : SksColors.positive,
+                color: person.pendingBalancePaisa > 0 ? p.warning : p.positive,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
@@ -499,10 +501,10 @@ class _PersonKhataPanel extends ConsumerWidget {
         const SizedBox(height: 16),
         Text(
           'SALARY & LEDGER HISTORY (${txns.length})',
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w700,
-            color: SksColors.textMuted,
+            color: p.textMuted,
           ),
         ),
         const SizedBox(height: 8),
@@ -519,7 +521,7 @@ class _PersonKhataPanel extends ConsumerWidget {
                 title: Text(t.title,
                     style: const TextStyle(fontWeight: FontWeight.w600)),
                 subtitle: Text(
-                  '${t.txDate} • ${t.paymentSource.replaceAll('_', ' ')}${t.notes != null ? ' • ${t.notes}' : ''}',
+                  '${t.txDate} • ${t.paymentSource.replaceAll('_', ' ')}${t.ownerSplits.isNotEmpty ? ' • ${t.ownerSplits.map((s) => '${s.ownerName}: ${Money(s.amountPaisa).format()}').join(', ')}' : ''}${t.notes != null && t.ownerSplits.isEmpty ? ' • ${t.notes}' : ''}',
                 ),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -530,21 +532,21 @@ class _PersonKhataPanel extends ConsumerWidget {
                           : '−${t.amount.format()}',
                       style: TextStyle(
                         fontWeight: FontWeight.w700,
-                        color: t.increasesPending
-                            ? SksColors.warning
-                            : SksColors.positive,
+                        color: t.increasesPending ? p.warning : p.positive,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Delete entry',
+                      tooltip: 'Delete entry (Google Authenticator)',
                       icon: const Icon(Icons.delete_outline, size: 18),
-                      onPressed: () async {
-                        await ref
-                            .read(unifiedRepositoryProvider)
-                            .deleteStaffTxn(t.id);
-                        invalidateAllUnifiedProviders(ref.invalidate);
-                      },
+                      onPressed: () => showVerifyTotpDeleteDialog(
+                        context,
+                        ref,
+                        entityType: 'staff_txn',
+                        entryId: t.id,
+                        entryTitle: t.title,
+                        amountText: t.amount.format(),
+                      ),
                     ),
                   ],
                 ),

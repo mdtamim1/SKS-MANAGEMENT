@@ -26,8 +26,16 @@ class UnifiedRepository {
     final rows = await _client
         .from('v_daily_cashflow_30d')
         .select()
-        .order('day_date');
+        .order('day_date', ascending: true);
     return rows.map((r) => DailyCashflowPoint.fromJson(r)).toList();
+  }
+
+  Future<List<YearlyCashflowPoint>> fetchYearlyCashflow12m() async {
+    final rows = await _client
+        .from('v_yearly_cashflow_12m')
+        .select()
+        .order('month_date', ascending: true);
+    return rows.map((r) => YearlyCashflowPoint.fromJson(r)).toList();
   }
 
   Future<List<OwnerLedgerSummary>> fetchOwners() async {
@@ -71,6 +79,7 @@ class UnifiedRepository {
     required String txType,
     required int amountPaisa,
     required DateTime txDate,
+    String paymentSource = 'owner_balance',
     String? title,
     String? notes,
   }) async {
@@ -84,16 +93,29 @@ class UnifiedRepository {
         'p_tx_date': _isoDate(txDate),
         'p_title': title,
         'p_notes': notes,
+        'p_payment_source': paymentSource,
       },
     );
   }
 
-  Future<void> deleteOwnerTxn(String id) async {
-    await _client.from('ledger_owner_txns').delete().eq('id', id);
-  }
-
-  Future<void> deleteOwner(String id) async {
-    await _client.from('ledger_owners').delete().eq('id', id);
+  Future<void> transferBetweenOwners({
+    required String fromOwnerId,
+    required String toOwnerId,
+    required int amountPaisa,
+    required DateTime txDate,
+    String? notes,
+  }) async {
+    await _client.rpc(
+      'ul_transfer_between_owners',
+      params: {
+        'p_idempotency_key': _uuid.v4(),
+        'p_from_owner_id': fromOwnerId,
+        'p_to_owner_id': toOwnerId,
+        'p_amount_paisa': amountPaisa,
+        'p_tx_date': _isoDate(txDate),
+        'p_notes': notes,
+      },
+    );
   }
 
   Future<List<StaffLedgerSummary>> fetchStaffList({String? roleType}) async {
@@ -161,6 +183,7 @@ class UnifiedRepository {
     required DateTime txDate,
     String paymentSource = 'company_box',
     String? ownerId,
+    List<OwnerSplitAllocation>? ownerSplits,
     String? title,
     String? notes,
   }) async {
@@ -176,23 +199,21 @@ class UnifiedRepository {
         'p_owner_id': ownerId,
         'p_title': title,
         'p_notes': notes,
+        'p_owner_splits': ownerSplits?.map((s) => s.toJson()).toList(),
       },
     );
+  }
+
+  Future<int> ensureCurrentMonthPayroll() async {
+    final res = await _client.rpc('ul_ensure_current_month_payroll');
+    final map = Map<String, dynamic>.from(res as Map);
+    return (map['accrued_count'] as num).toInt();
   }
 
   Future<int> syncMonthlyPayroll() async {
     final res = await _client.rpc('sync_unified_monthly_payroll');
     final map = Map<String, dynamic>.from(res as Map);
     return (map['accrued_count'] as num).toInt();
-  }
-
-  Future<void> deleteStaffTxn(String id) async {
-    await _client.from('ledger_owner_txns').delete().eq('ref_entity_id', id);
-    await _client.from('ledger_staff_txns').delete().eq('id', id);
-  }
-
-  Future<void> deleteStaff(String id) async {
-    await _client.from('ledger_staff').delete().eq('id', id);
   }
 
   Future<List<WorkLedgerSummary>> fetchWorks() async {
@@ -250,6 +271,31 @@ class UnifiedRepository {
     );
   }
 
+  Future<void> updateWork({
+    required String workId,
+    required String title,
+    String? clientName,
+    String? clientPhone,
+    required int contractAmountPaisa,
+    required DateTime workDate,
+    DateTime? dueDate,
+    String? notes,
+  }) async {
+    await _client.rpc(
+      'ul_update_work',
+      params: {
+        'p_work_id': workId,
+        'p_title': title,
+        'p_client_name': clientName,
+        'p_client_phone': clientPhone,
+        'p_contract_amount_paisa': contractAmountPaisa,
+        'p_work_date': _isoDate(workDate),
+        'p_due_date': dueDate != null ? _isoDate(dueDate) : null,
+        'p_notes': notes,
+      },
+    );
+  }
+
   Future<void> addWorkTxn({
     required String workId,
     required String txType,
@@ -283,15 +329,6 @@ class UnifiedRepository {
       'ul_set_work_status',
       params: {'p_work_id': workId, 'p_status': status},
     );
-  }
-
-  Future<void> deleteWorkTxn(String id) async {
-    await _client.from('ledger_owner_txns').delete().eq('ref_entity_id', id);
-    await _client.from('ledger_work_txns').delete().eq('id', id);
-  }
-
-  Future<void> deleteWork(String id) async {
-    await _client.from('ledger_works').delete().eq('id', id);
   }
 
   Future<List<BillExpenseRecord>> fetchBillsExpenses() async {
@@ -349,8 +386,46 @@ class UnifiedRepository {
     );
   }
 
-  Future<void> deleteBillExpense(String id) async {
-    await _client.from('ledger_owner_txns').delete().eq('ref_entity_id', id);
-    await _client.from('ledger_bills_expenses').delete().eq('id', id);
+  /// Verifies fresh Google Authenticator TOTP challenge (#8) and invokes secure delete RPC.
+  Future<void> deleteWithTotp({
+    required String entityType,
+    required String entryId,
+    required String totpCode,
+  }) async {
+    final trimmed = totpCode.trim();
+    if (!RegExp(r'^\d{6}$').hasMatch(trimmed)) {
+      throw const AuthException(
+        'Enter a valid 6-digit Google Authenticator code.',
+      );
+    }
+    final factors = await _client.auth.mfa.listFactors();
+    final verified = factors.totp
+        .where((f) => f.status == FactorStatus.verified)
+        .toList();
+    if (verified.isEmpty) {
+      throw const AuthException(
+        'No verified Google Authenticator factor configured.',
+      );
+    }
+    await _client.auth.mfa.challengeAndVerify(
+      factorId: verified.first.id,
+      code: trimmed,
+    );
+    await _client.rpc(
+      'ul_delete_ledger_entry',
+      params: {
+        'p_entity_type': entityType,
+        'p_entry_id': entryId,
+      },
+    );
+  }
+
+  Future<MonthlyAuditReport> fetchMonthlyAudit(DateTime monthStart) async {
+    final normalized = DateTime(monthStart.year, monthStart.month, 1);
+    final res = await _client.rpc(
+      'ul_get_monthly_audit',
+      params: {'p_month': _isoDate(normalized)},
+    );
+    return MonthlyAuditReport.fromJson(Map<String, dynamic>.from(res as Map));
   }
 }

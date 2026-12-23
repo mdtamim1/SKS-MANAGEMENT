@@ -85,6 +85,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final p = SksPalette.of(context);
     final authState = ref.watch(authControllerProvider);
     final isLoading = authState is AuthLoading;
     final errorMsg =
@@ -151,7 +152,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     constraints: const BoxConstraints(maxWidth: 440),
                     child: Tactile3dCard(
                       padding: const EdgeInsets.all(28),
-                      borderColor: SksColors.brass.withValues(alpha: 0.45),
+                      borderColor: p.brass.withValues(alpha: 0.45),
                       front: Form(
                         key: _formKey,
                         child: Column(
@@ -167,6 +168,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                     color: SksColors.inkNavy,
                                     borderRadius: BorderRadius.circular(
                                       SksSpacing.radiusMd,
+                                    ),
+                                    border: Border.all(
+                                      color: p.brass.withValues(alpha: 0.4),
                                     ),
                                   ),
                                   padding: const EdgeInsets.all(8),
@@ -189,11 +193,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                               fontWeight: FontWeight.w700,
                                             ),
                                       ),
-                                      const Text(
-                                        'Single-Operator Control • No Sign-Up',
+                                      Text(
+                                        'Single-Operator Control • Google Auth 2FA',
                                         style: TextStyle(
                                           fontSize: 12,
-                                          color: SksColors.textSecondary,
+                                          color: p.textSecondary,
                                         ),
                                       ),
                                     ],
@@ -206,18 +210,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               Container(
                                 padding: const EdgeInsets.all(12),
                                 decoration: BoxDecoration(
-                                  color: SksColors.negativeBg,
+                                  color: p.negativeBg,
                                   borderRadius:
                                       BorderRadius.circular(SksSpacing.radiusSm),
                                   border: Border.all(
-                                    color: SksColors.negative
-                                        .withValues(alpha: 0.5),
+                                    color: p.negative.withValues(alpha: 0.5),
                                   ),
                                 ),
                                 child: Text(
                                   errorMsg,
-                                  style: const TextStyle(
-                                    color: SksColors.negative,
+                                  style: TextStyle(
+                                    color: p.negative,
                                     fontSize: 12.5,
                                   ),
                                 ),

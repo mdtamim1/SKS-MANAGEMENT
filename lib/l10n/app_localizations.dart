@@ -242,19 +242,19 @@ abstract class AppLocalizations {
   /// No description provided for @mfaSetupTitle.
   ///
   /// In en, this message translates to:
-  /// **'Authenticator Setup Required'**
+  /// **'Google Authenticator Setup'**
   String get mfaSetupTitle;
 
   /// No description provided for @mfaSetupBody.
   ///
   /// In en, this message translates to:
-  /// **'Scan this QR code in Google Authenticator or 1Password, then enter the 6-digit code to activate AAL2 access.'**
+  /// **'Scan this QR code in Google Authenticator, then enter the 6-digit code to sign in.'**
   String get mfaSetupBody;
 
   /// No description provided for @mfaVerifyTitle.
   ///
   /// In en, this message translates to:
-  /// **'Two-Factor Verification (AAL2)'**
+  /// **'Google Authenticator Verification'**
   String get mfaVerifyTitle;
 
   /// No description provided for @mfaCodeLabel.
@@ -266,7 +266,7 @@ abstract class AppLocalizations {
   /// No description provided for @verifyCodeAction.
   ///
   /// In en, this message translates to:
-  /// **'Verify & Continue'**
+  /// **'Verify & Enter Panel'**
   String get verifyCodeAction;
 
   /// No description provided for @syncLive.
@@ -404,7 +404,7 @@ abstract class AppLocalizations {
   /// No description provided for @navAudit.
   ///
   /// In en, this message translates to:
-  /// **'Reports & Audit'**
+  /// **'Monthly Audit'**
   String get navAudit;
 
   /// No description provided for @navSessions.

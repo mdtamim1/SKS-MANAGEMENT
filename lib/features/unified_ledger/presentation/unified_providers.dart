@@ -26,6 +26,12 @@ final dailyCashflowProvider =
   return ref.watch(unifiedRepositoryProvider).fetchDailyCashflow30d();
 });
 
+final yearlyCashflowProvider =
+    FutureProvider<List<YearlyCashflowPoint>>((ref) async {
+  if (ref.watch(activeSessionKeyProvider) == null) return const [];
+  return ref.watch(unifiedRepositoryProvider).fetchYearlyCashflow12m();
+});
+
 final ownerSummariesProvider =
     FutureProvider<List<OwnerLedgerSummary>>((ref) async {
   if (ref.watch(activeSessionKeyProvider) == null) return const [];
@@ -70,9 +76,74 @@ final billsExpensesProvider =
   return ref.watch(unifiedRepositoryProvider).fetchBillsExpenses();
 });
 
+class AuditMonthNotifier extends Notifier<DateTime> {
+  @override
+  DateTime build() {
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, 1);
+  }
+
+  void setMonth(DateTime m) {
+    state = DateTime(m.year, m.month, 1);
+  }
+
+  void shiftMonths(int delta) {
+    state = DateTime(state.year, state.month + delta, 1);
+  }
+}
+
+final auditMonthProvider = NotifierProvider<AuditMonthNotifier, DateTime>(
+  AuditMonthNotifier.new,
+);
+
+final monthlyAuditProvider = FutureProvider<MonthlyAuditReport>((ref) async {
+  final month = ref.watch(auditMonthProvider);
+  if (ref.watch(activeSessionKeyProvider) == null) {
+    return MonthlyAuditReport(
+      month: '${month.year}-${month.month.toString().padLeft(2, '0')}-01',
+      monthLabel: '',
+      periodStart: '',
+      periodEnd: '',
+      isMonthClosed: false,
+      generatedAt: '',
+      cashBox: const AuditCashBox(
+        openingBalancePaisa: 0,
+        cashInPaisa: 0,
+        cashOutPaisa: 0,
+        closingBalancePaisa: 0,
+        workExpBoxPaisa: 0,
+        staffPaidBoxPaisa: 0,
+        billsPaidBoxPaisa: 0,
+        ownerDrawBoxPaisa: 0,
+      ),
+      profitMerge: const AuditProfitMerge(
+        worksContractPaisa: 0,
+        worksCostPaisa: 0,
+        worksCollectedPaisa: 0,
+        worksProfitPaisa: 0,
+        clientDuePaisa: 0,
+        billsTotalPaisa: 0,
+        expensesTotalPaisa: 0,
+        unpaidBillsPaisa: 0,
+        salariesAccruedPaisa: 0,
+        salariesPaidPaisa: 0,
+        pendingSalariesPaisa: 0,
+        companyInvestTotalPaisa: 0,
+        mergedNetProfitPaisa: 0,
+      ),
+      works: const [],
+      workforce: const [],
+      billsExpenses: const [],
+      owners: const [],
+    );
+  }
+  return ref.watch(unifiedRepositoryProvider).fetchMonthlyAudit(month);
+});
+
 void invalidateAllUnifiedProviders(void Function(ProviderOrFamily) invalidate) {
   invalidate(companyBoxProvider);
   invalidate(dailyCashflowProvider);
+  invalidate(yearlyCashflowProvider);
   invalidate(ownerSummariesProvider);
   invalidate(ownerTxnsProvider);
   invalidate(staffSummariesProvider);
@@ -80,6 +151,7 @@ void invalidateAllUnifiedProviders(void Function(ProviderOrFamily) invalidate) {
   invalidate(worksSummariesProvider);
   invalidate(workTxnsProvider);
   invalidate(billsExpensesProvider);
+  invalidate(monthlyAuditProvider);
 }
 
 final unifiedRealtimeCoordinatorProvider = Provider<void>((ref) {

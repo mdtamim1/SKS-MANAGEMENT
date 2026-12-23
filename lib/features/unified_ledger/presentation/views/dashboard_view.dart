@@ -8,12 +8,11 @@ import '../../../../core/theme/sks_tokens.dart';
 import '../../../../shared/widgets/tactile_3d_card.dart';
 import '../../domain/unified_models.dart';
 import '../unified_providers.dart';
-import '../widgets/unified_dialogs.dart';
 
 class DashboardView extends ConsumerStatefulWidget {
   const DashboardView({super.key, required this.onNavigate});
 
-  /// 0=Dashboard, 1=Owner, 2=Manager, 3=Staff, 4=Work's, 5=Bill & Expenses
+  /// 0=Dashboard, 1=Owner, 2=Manager, 3=Staff, 4=Work's, 5=Bill & Expenses, 6=Monthly Audit
   final ValueChanged<int> onNavigate;
 
   @override
@@ -21,31 +20,64 @@ class DashboardView extends ConsumerStatefulWidget {
 }
 
 class _DashboardViewState extends ConsumerState<DashboardView> {
-  int _analyticsDays = 7; // 7 or 30 days
+  int _analyticsRange = 7; // 7 = 7 Days, 30 = 1 Month, 365 = Yearly (#9)
 
   @override
   Widget build(BuildContext context) {
+    final p = SksPalette.of(context);
     final boxAsync = ref.watch(companyBoxProvider);
     final cashflowAsync = ref.watch(dailyCashflowProvider);
-    final owners =
-        ref.watch(ownerSummariesProvider).asData?.value ??
-            const <OwnerLedgerSummary>[];
+    final yearlyAsync = ref.watch(yearlyCashflowProvider);
     final works =
         ref.watch(worksSummariesProvider).asData?.value ??
             const <WorkLedgerSummary>[];
     final box = boxAsync.asData?.value ?? CompanyBoxDashboard.empty;
     final series = cashflowAsync.asData?.value ?? const <DailyCashflowPoint>[];
+    final yearlySeries =
+        yearlyAsync.asData?.value ?? const <YearlyCashflowPoint>[];
 
-    final slice = _analyticsDays == 7 && series.length > 7
+    final slice = _analyticsRange == 7 && series.length > 7
         ? series.sublist(series.length - 7)
         : series;
 
-    final periodIncome = _analyticsDays == 7 ? box.income7dPaisa : box.income30dPaisa;
-    final periodExpense =
-        _analyticsDays == 7 ? box.expense7dPaisa : box.expense30dPaisa;
+    final int periodIncome;
+    final int periodExpense;
+    if (_analyticsRange == 365) {
+      periodIncome = box.income1yPaisa != 0
+          ? box.income1yPaisa
+          : yearlySeries.fold<int>(0, (s, y) => s + y.incomePaisa);
+      periodExpense = box.expense1yPaisa != 0
+          ? box.expense1yPaisa
+          : yearlySeries.fold<int>(0, (s, y) => s + y.expensePaisa);
+    } else if (_analyticsRange == 30) {
+      periodIncome = box.income30dPaisa;
+      periodExpense = box.expense30dPaisa;
+    } else {
+      periodIncome = box.income7dPaisa;
+      periodExpense = box.expense7dPaisa;
+    }
     final periodNet = periodIncome - periodExpense;
-
     final mergedPositive = box.mergedNetProfitPaisa >= 0;
+
+    final chartBars = _analyticsRange == 365
+        ? [
+            for (final y in yearlySeries)
+              _ChartBarPoint(
+                label: y.monthLabel,
+                tooltipTitle: y.monthLabel,
+                incomePaisa: y.incomePaisa,
+                expensePaisa: y.expensePaisa,
+              ),
+          ]
+        : [
+            for (final d in slice)
+              _ChartBarPoint(
+                label: d.dayDate,
+                tooltipTitle: d.dayDate,
+                incomePaisa: d.incomePaisa,
+                expensePaisa: d.expensePaisa,
+              ),
+          ];
 
     return RefreshIndicator(
       onRefresh: () async {
@@ -55,94 +87,50 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          if (boxAsync.isLoading || cashflowAsync.isLoading)
+          if (boxAsync.isLoading ||
+              cashflowAsync.isLoading ||
+              (_analyticsRange == 365 && yearlyAsync.isLoading))
             const Padding(
               padding: EdgeInsets.only(bottom: 12),
               child: LinearProgressIndicator(),
             ),
 
-          // 1. Company Capital Cash Box
+          // 1. Company Capital Cash Box (#7: removed action buttons inside banner)
           Tactile3dCard(
-            backgroundColor: SksColors.inkNavy,
-            borderColor: SksColors.brass,
+            backgroundColor: p.heroBg,
+            borderColor: p.brass,
             front: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 10,
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'COMPANY CAPITAL BOX (STOCK CASH)',
-                          style: TextStyle(
-                            color: SksColors.brassDark,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.7,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          box.companyCash.format(),
-                          style: TextStyle(
-                            color: box.companyCashBalancePaisa < 0
-                                ? SksColors.negativeDark
-                                : const Color(0xFFFFFFFF),
-                            fontSize: 32,
-                            fontWeight: FontWeight.w700,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Cash In ${box.totalCashIn.format()}  −  Cash Out ${box.totalCashOut.format()}',
-                          style: const TextStyle(
-                            color: SksColors.textSecondaryDark,
-                            fontSize: 12.5,
-                            fontFeatures: [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ],
-                    ),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: SksColors.brass,
-                          ),
-                          onPressed: () => showCreateWorkDialog(
-                            context,
-                            ref,
-                            owners: owners,
-                          ),
-                          icon: const Icon(Icons.work_outline, size: 16),
-                          label: const Text('New Work'),
-                        ),
-                        OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            backgroundColor: SksColors.managerSlate,
-                            foregroundColor: const Color(0xFFFFFFFF),
-                            side: const BorderSide(color: Color(0x55FFFFFF)),
-                          ),
-                          onPressed: () => showAddBillExpenseDialog(
-                            context,
-                            ref,
-                            initialSector: 'bill',
-                            owners: owners,
-                          ),
-                          icon: const Icon(Icons.receipt_long_outlined, size: 16),
-                          label: const Text('Bill / Expense'),
-                        ),
-                      ],
-                    ),
-                  ],
+                Text(
+                  'COMPANY CAPITAL BOX (STOCK CASH)',
+                  style: TextStyle(
+                    color: SksColors.brassDark,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.7,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  box.companyCash.format(),
+                  style: TextStyle(
+                    color: box.companyCashBalancePaisa < 0
+                        ? SksColors.negativeDark
+                        : const Color(0xFFFFFFFF),
+                    fontSize: 32,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Cash In ${box.totalCashIn.format()}  −  Cash Out ${box.totalCashOut.format()}',
+                  style: const TextStyle(
+                    color: SksColors.textSecondaryDark,
+                    fontSize: 12.5,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
                 ),
               ],
             ),
@@ -189,30 +177,26 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                 (
                   'CLIENT RECEIVABLE DUE',
                   box.clientDueTotal.format(),
-                  box.clientDueTotalPaisa > 0
-                      ? SksColors.warning
-                      : SksColors.positive,
+                  box.clientDueTotalPaisa > 0 ? p.warning : p.positive,
                   () => widget.onNavigate(4),
                 ),
                 (
                   'PENDING SALARIES & UNPAID BILLS',
                   box.payableDueTotal.format(),
-                  box.totalPayableDuePaisa > 0
-                      ? SksColors.negative
-                      : SksColors.positive,
+                  box.totalPayableDuePaisa > 0 ? p.negative : p.positive,
                   () => widget.onNavigate(3),
                 ),
                 (
                   'COMPANY INVEST & OVERHEAD',
                   box.totalCompanyInvest.format(),
-                  SksColors.warning,
+                  p.warning,
                   () => widget.onNavigate(5),
                 ),
                 (
                   mergedPositive ? 'OVERALL NET PROFIT' : 'OVERALL NET LOSS',
                   box.mergedNetProfit.format(showPlusSign: true),
-                  mergedPositive ? SksColors.positive : SksColors.negative,
-                  () => widget.onNavigate(4),
+                  mergedPositive ? p.positive : p.negative,
+                  () => widget.onNavigate(6),
                 ),
               ];
               return Wrap(
@@ -224,7 +208,8 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                       width: w,
                       child: Card(
                         child: InkWell(
-                          borderRadius: BorderRadius.circular(SksSpacing.radiusMd),
+                          borderRadius:
+                              BorderRadius.circular(SksSpacing.radiusMd),
                           onTap: c.$4,
                           child: Padding(
                             padding: const EdgeInsets.all(14),
@@ -233,10 +218,10 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                               children: [
                                 Text(
                                   c.$1,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 10,
                                     fontWeight: FontWeight.w700,
-                                    color: SksColors.textMuted,
+                                    color: p.textMuted,
                                   ),
                                 ),
                                 const SizedBox(height: 6),
@@ -273,15 +258,15 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.merge_type_outlined,
-                          color: SksColors.brass, size: 20),
+                      Icon(Icons.merge_type_outlined, color: p.brass, size: 20),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           'INVEST VS PROFIT MERGE',
-                          style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
+                          style:
+                              Theme.of(context).textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
                         ),
                       ),
                     ],
@@ -300,8 +285,8 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                             child: _MergeBox(
                               title: '1. INVEST & COMPANY COSTS',
                               amount: box.totalCompanyInvest,
-                              color: SksColors.warning,
-                              bg: SksColors.warningBg,
+                              color: p.warning,
+                              bg: p.warningBg,
                               subtitle:
                                   'Bills ${Money(box.totalBillsPaisa).format()} • Exp ${Money(box.totalCompanyExpensesPaisa).format()} • Salary ${Money(box.totalStaffPaidPaisa).format()}',
                             ),
@@ -312,11 +297,11 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                               title: "2. WORK'S PROFIT LEDGER",
                               amount: box.totalWorkProfit,
                               color: box.totalWorkProfitPaisa >= 0
-                                  ? SksColors.positive
-                                  : SksColors.negative,
+                                  ? p.positive
+                                  : p.negative,
                               bg: box.totalWorkProfitPaisa >= 0
-                                  ? SksColors.positiveBg
-                                  : SksColors.negativeBg,
+                                  ? p.positiveBg
+                                  : p.negativeBg,
                               subtitle:
                                   'Contract ${Money(box.totalWorksContractPaisa).format()} − Work Cost ${Money(box.totalWorkExpensePaisa).format()}',
                             ),
@@ -329,12 +314,8 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                                   : '3. MERGED NET LOSS',
                               amount: box.mergedNetProfit,
                               showPlusSign: true,
-                              color: mergedPositive
-                                  ? SksColors.positive
-                                  : SksColors.negative,
-                              bg: mergedPositive
-                                  ? SksColors.positiveBg
-                                  : SksColors.negativeBg,
+                              color: mergedPositive ? p.positive : p.negative,
+                              bg: mergedPositive ? p.positiveBg : p.negativeBg,
                               subtitle:
                                   'All-In Spend (Work+Bills+Salary): ${Money(box.totalAllInvestPaisa).format()}',
                             ),
@@ -350,7 +331,7 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
 
           const SizedBox(height: 16),
 
-          // 4. 7-Day & 30-Day Income vs Expense Analytics Chart
+          // 4. 7-Day, 1-Month & Yearly Income vs Expense Analytics (#9)
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -367,17 +348,19 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'INCOME & EXPENSE ANALYTICS (${_analyticsDays == 7 ? 'LAST 7 DAYS' : 'LAST 30 DAYS'})',
+                            'INCOME & EXPENSE ANALYTICS (${_analyticsRange == 7 ? 'LAST 7 DAYS' : _analyticsRange == 30 ? 'LAST 30 DAYS' : 'YEARLY (12 MONTHS)'})',
                             style: Theme.of(context)
                                 .textTheme
                                 .titleSmall
                                 ?.copyWith(fontWeight: FontWeight.w700),
                           ),
-                          const Text(
-                            'Daily cash inflow vs company expenses & salaries',
+                          Text(
+                            _analyticsRange == 365
+                                ? 'Monthly cash inflow vs company expenses & salaries (12 months)'
+                                : 'Daily cash inflow vs company expenses & salaries',
                             style: TextStyle(
                               fontSize: 12,
-                              color: SksColors.textSecondary,
+                              color: p.textSecondary,
                             ),
                           ),
                         ],
@@ -386,10 +369,11 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                         segments: const [
                           ButtonSegment(value: 7, label: Text('7 Days')),
                           ButtonSegment(value: 30, label: Text('1 Month')),
+                          ButtonSegment(value: 365, label: Text('Yearly')),
                         ],
-                        selected: {_analyticsDays},
+                        selected: {_analyticsRange},
                         onSelectionChanged: (s) =>
-                            setState(() => _analyticsDays = s.first),
+                            setState(() => _analyticsRange = s.first),
                       ),
                     ],
                   ),
@@ -401,26 +385,26 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                       _StatPill(
                         'Work Income',
                         Money(periodIncome).format(),
-                        SksColors.positive,
+                        p.positive,
                       ),
                       _StatPill(
                         'Total Expense',
                         Money(periodExpense).format(),
-                        SksColors.negative,
+                        p.negative,
                       ),
                       _StatPill(
                         'Period Net',
                         Money(periodNet).format(showPlusSign: true),
-                        periodNet >= 0 ? SksColors.positive : SksColors.negative,
+                        periodNet >= 0 ? p.positive : p.negative,
                       ),
                     ],
                   ),
                   const SizedBox(height: 16),
                   SizedBox(
-                    height: 170,
-                    child: slice.isEmpty
+                    height: 175,
+                    child: chartBars.isEmpty
                         ? const Center(child: Text('No activity data yet.'))
-                        : _IncomeExpenseChart(points: slice),
+                        : _IncomeExpenseChart(points: chartBars),
                   ),
                 ],
               ),
@@ -438,12 +422,12 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text(
+                        Text(
                           "RECENT WORK'S SNAPSHOT",
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
-                            color: SksColors.textMuted,
+                            color: p.textMuted,
                           ),
                         ),
                         TextButton(
@@ -469,8 +453,8 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                           style: TextStyle(
                             fontWeight: FontWeight.w700,
                             color: w.netProfitPaisa >= 0
-                                ? SksColors.positive
-                                : SksColors.negative,
+                                ? p.positive
+                                : p.negative,
                             fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
@@ -506,12 +490,13 @@ class _MergeBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = SksPalette.of(context);
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(SksSpacing.radiusMd),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
+        border: Border.all(color: color.withValues(alpha: 0.4)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -537,7 +522,7 @@ class _MergeBox extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             subtitle,
-            style: const TextStyle(fontSize: 11.5, color: SksColors.textSecondary),
+            style: TextStyle(fontSize: 11.5, color: p.textSecondary),
           ),
         ],
       ),
@@ -553,12 +538,13 @@ class _StatPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = SksPalette.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: SksColors.surfaceAlt,
+        color: p.surfaceAlt,
         borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
-        border: Border.all(color: SksColors.border),
+        border: Border.all(color: p.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -566,10 +552,10 @@ class _StatPill extends StatelessWidget {
         children: [
           Text(
             label,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 10,
               fontWeight: FontWeight.w700,
-              color: SksColors.textMuted,
+              color: p.textMuted,
             ),
           ),
           const SizedBox(height: 2),
@@ -588,15 +574,30 @@ class _StatPill extends StatelessWidget {
   }
 }
 
+class _ChartBarPoint {
+  const _ChartBarPoint({
+    required this.label,
+    required this.tooltipTitle,
+    required this.incomePaisa,
+    required this.expensePaisa,
+  });
+
+  final String label;
+  final String tooltipTitle;
+  final int incomePaisa;
+  final int expensePaisa;
+}
+
 class _IncomeExpenseChart extends StatelessWidget {
   const _IncomeExpenseChart({required this.points});
-  final List<DailyCashflowPoint> points;
+  final List<_ChartBarPoint> points;
 
   @override
   Widget build(BuildContext context) {
-    var maxVal = 100; // avoid divide-by-zero
-    for (final p in points) {
-      maxVal = math.max(maxVal, math.max(p.incomePaisa, p.expensePaisa));
+    final p = SksPalette.of(context);
+    var maxVal = 100;
+    for (final pt in points) {
+      maxVal = math.max(maxVal, math.max(pt.incomePaisa, pt.expensePaisa));
     }
 
     return Column(
@@ -605,25 +606,26 @@ class _IncomeExpenseChart extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              for (final p in points)
+              for (final pt in points)
                 Expanded(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 2),
                     child: Tooltip(
                       message:
-                          '${p.dayDate}\nIncome: ${Money(p.incomePaisa).format()}\nExpense: ${Money(p.expensePaisa).format()}',
+                          '${pt.tooltipTitle}\nIncome: ${Money(pt.incomePaisa).format()}\nExpense: ${Money(pt.expensePaisa).format()}',
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
                           Expanded(
                             child: FractionallySizedBox(
-                              heightFactor: (p.incomePaisa / maxVal).clamp(0.04, 1.0),
+                              heightFactor:
+                                  (pt.incomePaisa / maxVal).clamp(0.04, 1.0),
                               alignment: Alignment.bottomCenter,
                               child: Container(
                                 decoration: BoxDecoration(
-                                  color: p.incomePaisa > 0
-                                      ? SksColors.positive
-                                      : SksColors.border,
+                                  color: pt.incomePaisa > 0
+                                      ? p.positive
+                                      : p.border,
                                   borderRadius: const BorderRadius.vertical(
                                     top: Radius.circular(3),
                                   ),
@@ -635,13 +637,13 @@ class _IncomeExpenseChart extends StatelessWidget {
                           Expanded(
                             child: FractionallySizedBox(
                               heightFactor:
-                                  (p.expensePaisa / maxVal).clamp(0.04, 1.0),
+                                  (pt.expensePaisa / maxVal).clamp(0.04, 1.0),
                               alignment: Alignment.bottomCenter,
                               child: Container(
                                 decoration: BoxDecoration(
-                                  color: p.expensePaisa > 0
-                                      ? SksColors.negative
-                                      : SksColors.border,
+                                  color: pt.expensePaisa > 0
+                                      ? p.negative
+                                      : p.border,
                                   borderRadius: const BorderRadius.vertical(
                                     top: Radius.circular(3),
                                   ),
@@ -662,23 +664,23 @@ class _IncomeExpenseChart extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
-              points.first.dayDate,
-              style: const TextStyle(fontSize: 10.5, color: SksColors.textMuted),
+              points.first.label,
+              style: TextStyle(fontSize: 10.5, color: p.textMuted),
             ),
-            const Row(
+            Row(
               children: [
-                Icon(Icons.square, size: 10, color: SksColors.positive),
-                SizedBox(width: 4),
-                Text('Income', style: TextStyle(fontSize: 11)),
-                SizedBox(width: 12),
-                Icon(Icons.square, size: 10, color: SksColors.negative),
-                SizedBox(width: 4),
-                Text('Expense', style: TextStyle(fontSize: 11)),
+                Icon(Icons.square, size: 10, color: p.positive),
+                const SizedBox(width: 4),
+                const Text('Income', style: TextStyle(fontSize: 11)),
+                const SizedBox(width: 12),
+                Icon(Icons.square, size: 10, color: p.negative),
+                const SizedBox(width: 4),
+                const Text('Expense', style: TextStyle(fontSize: 11)),
               ],
             ),
             Text(
-              points.last.dayDate,
-              style: const TextStyle(fontSize: 10.5, color: SksColors.textMuted),
+              points.last.label,
+              style: TextStyle(fontSize: 10.5, color: p.textMuted),
             ),
           ],
         ),

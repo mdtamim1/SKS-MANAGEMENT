@@ -87,14 +87,14 @@ class AppLocalizationsBn extends AppLocalizations {
       '১-মোবাইল + ১-ডেস্কটপ নীতিমালা বজায় রাখতে মোবাইল ব্রাউজার থেকে ওয়েব অ্যাক্সেস বন্ধ রাখা হয়েছে। অনুগ্রহ করে Android অ্যাপ ওপেন করুন।';
 
   @override
-  String get mfaSetupTitle => 'অথেনটিকেটর সেটআপ আবশ্যক';
+  String get mfaSetupTitle => 'Google Authenticator সেটআপ';
 
   @override
   String get mfaSetupBody =>
       'Google Authenticator অ্যাপ দিয়ে QR কোড স্ক্যান করে ৬-সংখ্যার কোড দিন।';
 
   @override
-  String get mfaVerifyTitle => 'টু-ফ্যাক্টর যাচাইকরণ (AAL2)';
+  String get mfaVerifyTitle => 'Google Authenticator যাচাইকরণ';
 
   @override
   String get mfaCodeLabel => '৬-সংখ্যার অথেনটিকেটর কোড';
@@ -169,7 +169,7 @@ class AppLocalizationsBn extends AppLocalizations {
   String get navNotifications => 'নোটিফিকেশন';
 
   @override
-  String get navAudit => 'রিপোর্ট ও অডিট';
+  String get navAudit => 'মাসিক অডিট';
 
   @override
   String get navSessions => 'সক্রিয় ডিভাইস সেশন';

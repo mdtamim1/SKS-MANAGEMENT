@@ -1,8 +1,10 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../sync/sync_status.dart';
+import '../theme/theme_storage_stub.dart'
+    if (dart.library.js_interop) '../theme/theme_storage_web.dart';
 import 'auth_models.dart';
 import 'auth_repository.dart';
 import 'device_fingerprint.dart';
@@ -39,10 +41,14 @@ final localeProvider = NotifierProvider<LocaleNotifier, Locale>(
 
 class ThemeModeNotifier extends Notifier<ThemeMode> {
   @override
-  ThemeMode build() => ThemeMode.light;
+  ThemeMode build() {
+    final saved = readSavedThemeMode();
+    return saved == 'dark' ? ThemeMode.dark : ThemeMode.light;
+  }
 
   void toggle() {
     state = state == ThemeMode.light ? ThemeMode.dark : ThemeMode.light;
+    saveThemeMode(state == ThemeMode.dark ? 'dark' : 'light');
   }
 }
 
@@ -52,7 +58,7 @@ final themeModeProvider = NotifierProvider<ThemeModeNotifier, ThemeMode>(
 
 class AuthController extends Notifier<SksAuthState> {
   RealtimeChannel? _displacementChannel;
-  AppRole? _pendingPortal;
+  String _pendingPortalName = 'unified';
 
   @override
   SksAuthState build() {
@@ -73,7 +79,7 @@ class AuthController extends Notifier<SksAuthState> {
     required String email,
     required String password,
   }) async {
-    _pendingPortal = null;
+    _pendingPortalName = 'unified';
     state = const AuthLoading();
     final next = await _repo.signInUnified(email: email, password: password);
     _applyState(next);
@@ -84,7 +90,7 @@ class AuthController extends Notifier<SksAuthState> {
     required String password,
     required AppRole portal,
   }) async {
-    _pendingPortal = portal;
+    _pendingPortalName = portal.dbValue;
     state = const AuthLoading();
     final next = await _repo.signInToPortal(
       email: email,
@@ -98,13 +104,29 @@ class AuthController extends Notifier<SksAuthState> {
     required String factorId,
     required String code,
   }) async {
-    final portal = _pendingPortal ?? AppRole.superAdmin;
+    final prev = state;
+    final wasEnrollment = prev is AuthMfaRequired && prev.needsEnrollment;
+    final qr = prev is AuthMfaRequired ? prev.qrSvgDataUri : null;
+    final secret = prev is AuthMfaRequired ? prev.totpSecret : null;
+
     state = const AuthLoading();
     final next = await _repo.verifyMfaAndComplete(
       factorId: factorId,
       code: code,
-      portal: portal,
+      portalName: _pendingPortalName,
     );
+    if (next is AuthMfaRequired && wasEnrollment) {
+      _applyState(
+        AuthMfaRequired(
+          needsEnrollment: true,
+          factorId: next.factorId,
+          qrSvgDataUri: qr,
+          totpSecret: secret,
+          errorMessage: next.errorMessage,
+        ),
+      );
+      return;
+    }
     _applyState(next);
   }
 
@@ -182,8 +204,6 @@ final authControllerProvider = NotifierProvider<AuthController, SksAuthState>(
   AuthController.new,
 );
 
-/// Changes whenever the authenticated user or active device session changes.
-/// Data providers watch this so stale caches never survive logout or role switches.
 final activeSessionKeyProvider = Provider<String?>((ref) {
   final auth = ref.watch(authControllerProvider);
   return switch (auth) {

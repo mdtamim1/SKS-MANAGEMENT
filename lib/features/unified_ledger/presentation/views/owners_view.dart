@@ -19,6 +19,7 @@ class _OwnersViewState extends ConsumerState<OwnersView> {
 
   @override
   Widget build(BuildContext context) {
+    final p = SksPalette.of(context);
     final ownersAsync = ref.watch(ownerSummariesProvider);
     final owners = ownersAsync.asData?.value ?? const <OwnerLedgerSummary>[];
     final totalBalance =
@@ -46,15 +47,11 @@ class _OwnersViewState extends ConsumerState<OwnersView> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 decoration: BoxDecoration(
-                  color: totalBalance >= 0
-                      ? SksColors.positiveBg
-                      : SksColors.negativeBg,
+                  color: totalBalance >= 0 ? p.positiveBg : p.negativeBg,
                   borderRadius: BorderRadius.circular(SksSpacing.radiusMd),
                   border: Border.all(
-                    color: (totalBalance >= 0
-                            ? SksColors.positive
-                            : SksColors.negative)
-                        .withValues(alpha: 0.35),
+                    color: (totalBalance >= 0 ? p.positive : p.negative)
+                        .withValues(alpha: 0.4),
                   ),
                 ),
                 child: Column(
@@ -63,10 +60,10 @@ class _OwnersViewState extends ConsumerState<OwnersView> {
                   children: [
                     Text(
                       'OVERALL OWNERS BALANCE (${owners.length})',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w700,
-                        color: SksColors.textMuted,
+                        color: p.textMuted,
                         letterSpacing: 0.5,
                       ),
                     ),
@@ -76,9 +73,7 @@ class _OwnersViewState extends ConsumerState<OwnersView> {
                       style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w700,
-                        color: totalBalance >= 0
-                            ? SksColors.positive
-                            : SksColors.negative,
+                        color: totalBalance >= 0 ? p.positive : p.negative,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
@@ -104,8 +99,8 @@ class _OwnersViewState extends ConsumerState<OwnersView> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.account_balance_outlined,
-                              size: 40, color: SksColors.brass),
+                          Icon(Icons.account_balance_outlined,
+                              size: 40, color: p.brass),
                           const SizedBox(height: 10),
                           const Text(
                             'No Owners Added Yet',
@@ -152,15 +147,17 @@ class _OwnersViewState extends ConsumerState<OwnersView> {
                           ),
                           if (selected != null)
                             Container(
-                              width: 430,
+                              width: 450,
                               decoration: BoxDecoration(
-                                color: Theme.of(context).colorScheme.surface,
+                                color: p.surface,
                                 border: Border(
-                                  left: BorderSide(
-                                      color: Theme.of(context).dividerColor),
+                                  left: BorderSide(color: p.border),
                                 ),
                               ),
-                              child: _OwnerKhataPanel(owner: selected),
+                              child: _OwnerKhataPanel(
+                                owner: selected,
+                                allOwners: owners,
+                              ),
                             ),
                         ],
                       );
@@ -184,6 +181,7 @@ class _OwnersViewState extends ConsumerState<OwnersView> {
                               expand: false,
                               builder: (_, ctrl) => _OwnerKhataPanel(
                                 owner: owners[idx],
+                                allOwners: owners,
                                 scrollController: ctrl,
                               ),
                             ),
@@ -212,12 +210,13 @@ class _OwnerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = SksPalette.of(context);
     final pos = owner.currentBalancePaisa >= 0;
     return Card(
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(SksSpacing.radiusMd),
         side: BorderSide(
-          color: selected ? SksColors.brass : Theme.of(context).dividerColor,
+          color: selected ? p.brass : p.border,
           width: selected ? 1.8 : 1.0,
         ),
       ),
@@ -229,7 +228,7 @@ class _OwnerCard extends StatelessWidget {
           child: Row(
             children: [
               CircleAvatar(
-                backgroundColor: SksColors.inkNavy,
+                backgroundColor: p.isDark ? p.surfaceAlt : SksColors.inkNavy,
                 foregroundColor: const Color(0xFFFFFFFF),
                 child: Text(owner.name.characters.first.toUpperCase()),
               ),
@@ -247,15 +246,14 @@ class _OwnerCard extends StatelessWidget {
                     ),
                     if (owner.phone != null)
                       Text(owner.phone!,
-                          style: const TextStyle(
-                              fontSize: 12, color: SksColors.textMuted)),
+                          style: TextStyle(fontSize: 12, color: p.textMuted)),
                     const SizedBox(height: 4),
                     Text(
-                      'Deposit: ${owner.deposited.format()} • Withdraw/Spend: ${owner.withdrawn.format()} • Prev: ${owner.previousNet.format(showPlusSign: true)}',
-                      style: const TextStyle(
+                      'Deposit: ${owner.deposited.format()} • Spend/Draw: ${owner.withdrawn.format()}${owner.totalCompanyWithdrawnPaisa > 0 ? ' • Co. Box Draw: ${owner.companyWithdrawn.format()}' : ''} • Prev: ${owner.previousNet.format(showPlusSign: true)}',
+                      style: TextStyle(
                         fontSize: 11.5,
-                        color: SksColors.textSecondary,
-                        fontFeatures: [FontFeature.tabularFigures()],
+                        color: p.textSecondary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ],
@@ -265,12 +263,12 @@ class _OwnerCard extends StatelessWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  const Text(
+                  Text(
                     'BALANCE',
                     style: TextStyle(
                       fontSize: 9.5,
                       fontWeight: FontWeight.w700,
-                      color: SksColors.textMuted,
+                      color: p.textMuted,
                     ),
                   ),
                   Text(
@@ -278,7 +276,7 @@ class _OwnerCard extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
-                      color: pos ? SksColors.positive : SksColors.negative,
+                      color: pos ? p.positive : p.negative,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
@@ -295,14 +293,17 @@ class _OwnerCard extends StatelessWidget {
 class _OwnerKhataPanel extends ConsumerWidget {
   const _OwnerKhataPanel({
     required this.owner,
+    required this.allOwners,
     this.scrollController,
   });
 
   final OwnerLedgerSummary owner;
+  final List<OwnerLedgerSummary> allOwners;
   final ScrollController? scrollController;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final p = SksPalette.of(context);
     final txnsAsync = ref.watch(ownerTxnsProvider(owner.id));
     final txns = txnsAsync.asData?.value ?? const <OwnerTxn>[];
 
@@ -334,8 +335,8 @@ class _OwnerKhataPanel extends ConsumerWidget {
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
                 color: owner.currentBalancePaisa >= 0
-                    ? SksColors.positive
-                    : SksColors.negative,
+                    ? p.positive
+                    : p.negative,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
@@ -347,7 +348,10 @@ class _OwnerKhataPanel extends ConsumerWidget {
           runSpacing: 8,
           children: [
             FilledButton.icon(
-              style: FilledButton.styleFrom(backgroundColor: SksColors.positive),
+              style: FilledButton.styleFrom(
+                backgroundColor: p.positive,
+                foregroundColor: const Color(0xFFFFFFFF),
+              ),
               onPressed: () => showOwnerTxnDialog(
                 context,
                 ref,
@@ -368,6 +372,16 @@ class _OwnerKhataPanel extends ConsumerWidget {
               label: const Text('− Withdraw'),
             ),
             OutlinedButton.icon(
+              onPressed: () => showOwnerTransferDialog(
+                context,
+                ref,
+                fromOwner: owner,
+                allOwners: allOwners,
+              ),
+              icon: const Icon(Icons.swap_horiz_outlined, size: 16),
+              label: const Text('Transfer'),
+            ),
+            OutlinedButton.icon(
               onPressed: () => showOwnerTxnDialog(
                 context,
                 ref,
@@ -382,10 +396,10 @@ class _OwnerKhataPanel extends ConsumerWidget {
         const SizedBox(height: 16),
         Text(
           'TRANSACTION HISTORY (${txns.length})',
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w700,
-            color: SksColors.textMuted,
+            color: p.textMuted,
           ),
         ),
         const SizedBox(height: 8),
@@ -402,7 +416,7 @@ class _OwnerKhataPanel extends ConsumerWidget {
                 title: Text(t.title,
                     style: const TextStyle(fontWeight: FontWeight.w600)),
                 subtitle: Text(
-                  '${t.txDate} • ${t.txType.replaceAll('_', ' ')}${t.notes != null ? ' • ${t.notes}' : ''}',
+                  '${t.txDate} • ${t.txType.replaceAll('_', ' ')}${t.txType == 'withdraw' ? ' (${t.paymentSource == 'company_box' ? 'Company Box' : 'Owner Bal'})' : ''}${t.notes != null ? ' • ${t.notes}' : ''}',
                 ),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -413,21 +427,21 @@ class _OwnerKhataPanel extends ConsumerWidget {
                           : '−${t.amount.format()}',
                       style: TextStyle(
                         fontWeight: FontWeight.w700,
-                        color: t.isCredit
-                            ? SksColors.positive
-                            : SksColors.negative,
+                        color: t.isCredit ? p.positive : p.negative,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Delete entry',
+                      tooltip: 'Delete entry (Google Authenticator)',
                       icon: const Icon(Icons.delete_outline, size: 18),
-                      onPressed: () async {
-                        await ref
-                            .read(unifiedRepositoryProvider)
-                            .deleteOwnerTxn(t.id);
-                        invalidateAllUnifiedProviders(ref.invalidate);
-                      },
+                      onPressed: () => showVerifyTotpDeleteDialog(
+                        context,
+                        ref,
+                        entityType: 'owner_txn',
+                        entryId: t.id,
+                        entryTitle: t.title,
+                        amountText: t.amount.format(),
+                      ),
                     ),
                   ],
                 ),

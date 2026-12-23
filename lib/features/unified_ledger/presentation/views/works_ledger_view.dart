@@ -27,6 +27,7 @@ class _WorksLedgerViewState extends ConsumerState<WorksLedgerView> {
 
   @override
   Widget build(BuildContext context) {
+    final p = SksPalette.of(context);
     final worksAsync = ref.watch(worksSummariesProvider);
     final allWorks = worksAsync.asData?.value ?? const <WorkLedgerSummary>[];
     final owners =
@@ -117,25 +118,25 @@ class _WorksLedgerViewState extends ConsumerState<WorksLedgerView> {
         Container(
           width: double.infinity,
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          color: SksColors.surfaceAlt,
+          color: p.surfaceAlt,
           child: Wrap(
             spacing: 10,
             runSpacing: 8,
             children: [
-              _TopSummaryChip('WORKS', '${allWorks.length}', SksColors.inkNavy),
+              _TopSummaryChip('WORKS', '${allWorks.length}', p.accentInk),
               _TopSummaryChip(
-                  'CONTRACT', Money(totalContract).format(), SksColors.inkNavy),
+                  'CONTRACT', Money(totalContract).format(), p.accentInk),
               _TopSummaryChip(
-                  'WORK COST', Money(totalCost).format(), SksColors.warning),
+                  'WORK COST', Money(totalCost).format(), p.warning),
               _TopSummaryChip(
                 'NET PROFIT',
                 Money(totalProfit).format(showPlusSign: true),
-                totalProfit >= 0 ? SksColors.positive : SksColors.negative,
+                totalProfit >= 0 ? p.positive : p.negative,
               ),
               _TopSummaryChip(
                 'CLIENT DUE',
                 Money(totalDue).format(),
-                totalDue > 0 ? SksColors.warning : SksColors.positive,
+                totalDue > 0 ? p.warning : p.positive,
               ),
             ],
           ),
@@ -151,8 +152,7 @@ class _WorksLedgerViewState extends ConsumerState<WorksLedgerView> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.work_outline,
-                              size: 40, color: SksColors.brass),
+                          Icon(Icons.work_outline, size: 40, color: p.brass),
                           const SizedBox(height: 10),
                           const Text(
                             "No Work's Found",
@@ -219,12 +219,11 @@ class _WorksLedgerViewState extends ConsumerState<WorksLedgerView> {
                           ),
                           if (selected != null)
                             Container(
-                              width: 420,
+                              width: 440,
                               decoration: BoxDecoration(
-                                color: Theme.of(context).colorScheme.surface,
+                                color: p.surface,
                                 border: Border(
-                                  left: BorderSide(
-                                      color: Theme.of(context).dividerColor),
+                                  left: BorderSide(color: p.border),
                                 ),
                               ),
                               child: _WorkKhataPanel(
@@ -282,12 +281,13 @@ class _TopSummaryChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = SksPalette.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
+        color: p.surface,
         borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
-        border: Border.all(color: Theme.of(context).dividerColor),
+        border: Border.all(color: p.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -295,10 +295,10 @@ class _TopSummaryChip extends StatelessWidget {
         children: [
           Text(
             label,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 9.5,
               fontWeight: FontWeight.w700,
-              color: SksColors.textMuted,
+              color: p.textMuted,
             ),
           ),
           Text(
@@ -331,14 +331,15 @@ class _WorkBiteTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final p = SksPalette.of(context);
     final profitPos = work.netProfitPaisa >= 0;
 
     return Card(
-      elevation: selected ? 3 : 1,
+      elevation: selected ? 3 : 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(SksSpacing.radiusMd),
         side: BorderSide(
-          color: selected ? SksColors.brass : Theme.of(context).dividerColor,
+          color: selected ? p.brass : p.border,
           width: selected ? 1.8 : 1.0,
         ),
       ),
@@ -358,10 +359,10 @@ class _WorkBiteTile extends ConsumerWidget {
                       children: [
                         Text(
                           work.workCode,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 10.5,
                             fontWeight: FontWeight.w700,
-                            color: SksColors.brass,
+                            color: p.brass,
                           ),
                         ),
                         Text(
@@ -376,9 +377,9 @@ class _WorkBiteTile extends ConsumerWidget {
                         if (work.clientName != null)
                           Text(
                             work.clientName!,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11.5,
-                              color: SksColors.textSecondary,
+                              color: p.textSecondary,
                             ),
                           ),
                       ],
@@ -388,20 +389,30 @@ class _WorkBiteTile extends ConsumerWidget {
                     padding:
                         const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
-                      color: work.status == 'completed'
-                          ? SksColors.positiveBg
-                          : SksColors.surfaceAlt,
+                      color: work.isCompleted ? p.positiveBg : p.surfaceAlt,
                       borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
-                    ),
-                    child: Text(
-                      work.status.toUpperCase(),
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: work.status == 'completed'
-                            ? SksColors.positive
-                            : SksColors.inkNavy,
+                      border: Border.all(
+                        color: work.isCompleted
+                            ? p.positive.withValues(alpha: 0.4)
+                            : p.border,
                       ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (work.isCompleted) ...[
+                          Icon(Icons.lock_outline, size: 11, color: p.positive),
+                          const SizedBox(width: 4),
+                        ],
+                        Text(
+                          work.isCompleted ? 'COMPLETED' : 'ACTIVE',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: work.isCompleted ? p.positive : p.accentInk,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
@@ -410,26 +421,24 @@ class _WorkBiteTile extends ConsumerWidget {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: SksColors.surfaceAlt,
+                  color: p.surfaceAlt,
                   borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
                 ),
                 child: Row(
                   children: [
                     Expanded(
-                      child: _MiniKV('Contract', work.contractAmount.format(),
-                          SksColors.inkNavy),
+                      child: _MiniKV(
+                          'Contract', work.contractAmount.format(), p.accentInk),
                     ),
                     Expanded(
-                      child: _MiniKV('Cost', work.totalExpense.format(),
-                          SksColors.warning),
+                      child: _MiniKV(
+                          'Cost', work.totalExpense.format(), p.warning),
                     ),
                     Expanded(
                       child: _MiniKV(
                         'Client Due',
                         work.clientDue.format(),
-                        work.clientDuePaisa > 0
-                            ? SksColors.warning
-                            : SksColors.positive,
+                        work.clientDuePaisa > 0 ? p.warning : p.positive,
                       ),
                     ),
                   ],
@@ -441,8 +450,7 @@ class _WorkBiteTile extends ConsumerWidget {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                 decoration: BoxDecoration(
-                  color:
-                      profitPos ? SksColors.positiveBg : SksColors.negativeBg,
+                  color: profitPos ? p.positiveBg : p.negativeBg,
                   borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
                 ),
                 child: Row(
@@ -454,9 +462,7 @@ class _WorkBiteTile extends ConsumerWidget {
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w700,
-                          color: profitPos
-                              ? SksColors.positive
-                              : SksColors.negative,
+                          color: profitPos ? p.positive : p.negative,
                         ),
                       ),
                     ),
@@ -465,8 +471,7 @@ class _WorkBiteTile extends ConsumerWidget {
                       style: TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w700,
-                        color:
-                            profitPos ? SksColors.positive : SksColors.negative,
+                        color: profitPos ? p.positive : p.negative,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
@@ -474,63 +479,90 @@ class _WorkBiteTile extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 9, vertical: 4),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              if (work.isCompleted)
+                Row(
+                  children: [
+                    Icon(Icons.lock_outline, size: 13, color: p.textMuted),
+                    const SizedBox(width: 5),
+                    Expanded(
+                      child: Text(
+                        'Completed & locked (edits disabled)',
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                      ),
                     ),
-                    onPressed: () => showWorkTxnDialog(
-                      context,
-                      ref,
-                      work: work,
-                      owners: owners,
-                      initialType: 'work_expense',
+                  ],
+                )
+              else
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 9, vertical: 4),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: () =>
+                          showEditWorkDialog(context, ref, work: work),
+                      icon: const Icon(Icons.edit_outlined, size: 14),
+                      label: const Text('Edit Contract'),
                     ),
-                    icon: const Icon(Icons.add_card_outlined, size: 14),
-                    label: const Text('+ Expense'),
-                  ),
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 9, vertical: 4),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 9, vertical: 4),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: () => showWorkTxnDialog(
+                        context,
+                        ref,
+                        work: work,
+                        owners: owners,
+                        initialType: 'work_expense',
+                      ),
+                      icon: const Icon(Icons.add_card_outlined, size: 14),
+                      label: const Text('+ Expense'),
                     ),
-                    onPressed: () => showWorkTxnDialog(
-                      context,
-                      ref,
-                      work: work,
-                      owners: owners,
-                      initialType: 'client_payment',
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 9, vertical: 4),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: () => showWorkTxnDialog(
+                        context,
+                        ref,
+                        work: work,
+                        owners: owners,
+                        initialType: 'client_payment',
+                      ),
+                      icon: const Icon(Icons.payments_outlined, size: 14),
+                      label: const Text('+ Collect'),
                     ),
-                    icon: const Icon(Icons.payments_outlined, size: 14),
-                    label: const Text('+ Collect'),
-                  ),
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 9, vertical: 4),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 9, vertical: 4),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: () => showWorkTxnDialog(
+                        context,
+                        ref,
+                        work: work,
+                        owners: owners,
+                        initialType: 'previous_client_due',
+                      ),
+                      icon: const Icon(Icons.history_outlined, size: 14),
+                      label: const Text('+ Prev Due'),
                     ),
-                    onPressed: () => showWorkTxnDialog(
-                      context,
-                      ref,
-                      work: work,
-                      owners: owners,
-                      initialType: 'previous_client_due',
-                    ),
-                    icon: const Icon(Icons.history_outlined, size: 14),
-                    label: const Text('+ Prev Due'),
-                  ),
-                ],
-              ),
+                  ],
+                ),
             ],
           ),
         ),
@@ -547,10 +579,11 @@ class _MiniKV extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = SksPalette.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(k, style: const TextStyle(fontSize: 10, color: SksColors.textMuted)),
+        Text(k, style: TextStyle(fontSize: 10, color: p.textMuted)),
         Text(
           v,
           style: TextStyle(
@@ -576,8 +609,37 @@ class _WorkKhataPanel extends ConsumerWidget {
   final List<OwnerLedgerSummary> owners;
   final ScrollController? scrollController;
 
+  Future<void> _confirmCompleteWork(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Complete & Lock Work?'),
+        content: Text(
+          'Mark "${work.title}" (${work.workCode}) as Completed?\n\nOnce completed, this work, its contract money, and its entries cannot be edited.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Complete & Lock'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await ref
+          .read(unifiedRepositoryProvider)
+          .setWorkStatus(work.id, 'completed');
+      invalidateAllUnifiedProviders(ref.invalidate);
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final p = SksPalette.of(context);
     final txnsAsync = ref.watch(workTxnsProvider(work.id));
     final txns = txnsAsync.asData?.value ?? const <WorkTxn>[];
 
@@ -603,68 +665,113 @@ class _WorkKhataPanel extends ConsumerWidget {
                 ],
               ),
             ),
-            IconButton(
-              tooltip: work.status == 'active' ? 'Mark Completed' : 'Reopen',
-              icon: Icon(work.status == 'active'
-                  ? Icons.check_circle_outline
-                  : Icons.replay_outlined),
-              onPressed: () async {
-                await ref.read(unifiedRepositoryProvider).setWorkStatus(
-                      work.id,
-                      work.status == 'active' ? 'completed' : 'active',
-                    );
-                invalidateAllUnifiedProviders(ref.invalidate);
-              },
-            ),
+            if (work.isCompleted)
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: p.positiveBg,
+                  borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
+                  border: Border.all(color: p.positive.withValues(alpha: 0.4)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.lock_outline, size: 13, color: p.positive),
+                    const SizedBox(width: 4),
+                    Text(
+                      'LOCKED',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: p.positive,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              OutlinedButton.icon(
+                onPressed: () => _confirmCompleteWork(context, ref),
+                icon: const Icon(Icons.check_circle_outline, size: 16),
+                label: const Text('Complete'),
+              ),
           ],
         ),
         const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            FilledButton.icon(
-              onPressed: () => showWorkTxnDialog(
-                context,
-                ref,
-                work: work,
-                owners: owners,
-                initialType: 'work_expense',
+        if (!work.isCompleted) ...[
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: () => showEditWorkDialog(context, ref, work: work),
+                icon: const Icon(Icons.edit_outlined, size: 16),
+                label: const Text('Edit Contract'),
               ),
-              icon: const Icon(Icons.add_card_outlined, size: 16),
-              label: const Text('+ Add Expense'),
-            ),
-            OutlinedButton.icon(
-              onPressed: () => showWorkTxnDialog(
-                context,
-                ref,
-                work: work,
-                owners: owners,
-                initialType: 'client_payment',
+              FilledButton.icon(
+                onPressed: () => showWorkTxnDialog(
+                  context,
+                  ref,
+                  work: work,
+                  owners: owners,
+                  initialType: 'work_expense',
+                ),
+                icon: const Icon(Icons.add_card_outlined, size: 16),
+                label: const Text('+ Add Expense'),
               ),
-              icon: const Icon(Icons.payments_outlined, size: 16),
-              label: const Text('+ Receive Cash'),
-            ),
-            OutlinedButton.icon(
-              onPressed: () => showWorkTxnDialog(
-                context,
-                ref,
-                work: work,
-                owners: owners,
-                initialType: 'previous_client_due',
+              OutlinedButton.icon(
+                onPressed: () => showWorkTxnDialog(
+                  context,
+                  ref,
+                  work: work,
+                  owners: owners,
+                  initialType: 'client_payment',
+                ),
+                icon: const Icon(Icons.payments_outlined, size: 16),
+                label: const Text('+ Receive Cash'),
               ),
-              icon: const Icon(Icons.history_outlined, size: 16),
-              label: const Text('+ Prev Due'),
+              OutlinedButton.icon(
+                onPressed: () => showWorkTxnDialog(
+                  context,
+                  ref,
+                  work: work,
+                  owners: owners,
+                  initialType: 'previous_client_due',
+                ),
+                icon: const Icon(Icons.history_outlined, size: 16),
+                label: const Text('+ Prev Due'),
+              ),
+            ],
+          ),
+        ] else
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: p.surfaceAlt,
+              borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
+              border: Border.all(color: p.border),
             ),
-          ],
-        ),
+            child: Row(
+              children: [
+                Icon(Icons.verified_outlined, size: 16, color: p.positive),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'This work is Completed. Contract amount and entries are permanently locked.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+          ),
         const SizedBox(height: 16),
         Text(
           'WORK EXPENSES & COLLECTIONS (${txns.length})',
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w700,
-            color: SksColors.textMuted,
+            color: p.textMuted,
           ),
         ),
         const SizedBox(height: 8),
@@ -693,20 +800,24 @@ class _WorkKhataPanel extends ConsumerWidget {
                       style: TextStyle(
                         fontWeight: FontWeight.w700,
                         color: t.txType == 'client_payment'
-                            ? SksColors.positive
-                            : SksColors.negative,
+                            ? p.positive
+                            : p.negative,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
-                    IconButton(
-                      icon: const Icon(Icons.delete_outline, size: 18),
-                      onPressed: () async {
-                        await ref
-                            .read(unifiedRepositoryProvider)
-                            .deleteWorkTxn(t.id);
-                        invalidateAllUnifiedProviders(ref.invalidate);
-                      },
-                    ),
+                    if (!work.isCompleted)
+                      IconButton(
+                        tooltip: 'Delete entry (Google Authenticator)',
+                        icon: const Icon(Icons.delete_outline, size: 18),
+                        onPressed: () => showVerifyTotpDeleteDialog(
+                          context,
+                          ref,
+                          entityType: 'work_txn',
+                          entryId: t.id,
+                          entryTitle: t.title,
+                          amountText: t.amount.format(),
+                        ),
+                      ),
                   ],
                 ),
               ),

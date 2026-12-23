@@ -1,5 +1,5 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/sync/sync_status.dart';
 import '../../core/theme/sks_tokens.dart';
@@ -12,25 +12,26 @@ class SyncStatusPill extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final status = ref.watch(syncStatusProvider);
     final l10n = AppLocalizations.of(context)!;
+    final p = SksPalette.of(context);
 
     final (label, fg, bg, border) = switch (status) {
       SyncHealth.liveSynced => (
         l10n.syncLive,
-        SksColors.positive,
-        SksColors.positiveBg,
-        SksColors.positive.withValues(alpha: 0.28),
+        p.positive,
+        p.positiveBg,
+        p.positive.withValues(alpha: 0.35),
       ),
       SyncHealth.syncing => (
         l10n.syncSyncing,
-        SksColors.warning,
-        SksColors.warningBg,
-        SksColors.warning.withValues(alpha: 0.28),
+        p.warning,
+        p.warningBg,
+        p.warning.withValues(alpha: 0.35),
       ),
       SyncHealth.offline => (
         l10n.syncOffline,
-        SksColors.textSecondary,
-        SksColors.surfaceAlt,
-        SksColors.border,
+        p.textSecondary,
+        p.surfaceAlt,
+        p.border,
       ),
     };
 

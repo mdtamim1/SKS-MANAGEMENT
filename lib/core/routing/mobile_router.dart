@@ -31,7 +31,7 @@ final mobileRouterProvider = Provider<GoRouter>((ref) {
         AuthSignedOut() => loc == '/login' ? null : '/login',
         AuthWrongPortal() => loc == '/wrong-portal' ? null : '/wrong-portal',
         AuthDisplaced() => loc == '/displaced' ? null : '/displaced',
-        AuthMfaRequired() => loc == '/login' ? null : '/login',
+        AuthMfaRequired() => loc == '/mfa' ? null : '/mfa',
         AuthAuthenticated() => loc == '/' ? null : '/',
       };
     },
@@ -48,6 +48,17 @@ final mobileRouterProvider = Provider<GoRouter>((ref) {
           final auth = ref.watch(authControllerProvider);
           final err = auth is AuthSignedOut ? auth.errorMessage : null;
           return LoginScreen(errorMessage: err);
+        },
+      ),
+      GoRoute(
+        path: '/mfa',
+        builder: (context, state) {
+          final auth = ref.watch(authControllerProvider);
+          return MfaGateScreen(
+            state: auth is AuthMfaRequired
+                ? auth
+                : const AuthMfaRequired(needsEnrollment: false),
+          );
         },
       ),
       GoRoute(

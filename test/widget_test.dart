@@ -14,14 +14,14 @@ class _FakeSignedOutAuth extends AuthController {
   SksAuthState build() => const AuthSignedOut();
 }
 
-Widget _wrapTest(Widget child) {
+Widget _wrapTest(Widget child, {ThemeData? theme}) {
   return ProviderScope(
     overrides: [
       authControllerProvider.overrideWith(_FakeSignedOutAuth.new),
     ],
     child: Consumer(
       builder: (context, ref, _) => MaterialApp(
-        theme: SksTheme.light(),
+        theme: theme ?? SksTheme.light(),
         locale: ref.watch(localeProvider),
         supportedLocales: const [Locale('en'), Locale('bn')],
         localizationsDelegates: const [
@@ -35,7 +35,7 @@ Widget _wrapTest(Widget child) {
 }
 
 void main() {
-  testWidgets('Mobile LoginScreen shows only single Login form without sign-up or portal split', (tester) async {
+  testWidgets('Mobile LoginScreen shows single Login form with Google Auth 2FA notice and no portal split', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -45,6 +45,7 @@ void main() {
     expect(find.text('Work Email'), findsOneWidget);
     expect(find.text('Password'), findsOneWidget);
     expect(find.text('Sign In'), findsNWidgets(2));
+    expect(find.text('Single-Operator Control • Google Auth 2FA'), findsOneWidget);
     expect(find.text('Sign Up'), findsNothing);
     expect(find.text('Owner Portal'), findsNothing);
     expect(find.text('Super Admin Control Center'), findsNothing);
@@ -60,6 +61,25 @@ void main() {
     await tester.tap(find.text('EN / BN'));
     await tester.pumpAndSettle();
     expect(find.text('সাইন ইন করুন'), findsNWidgets(2));
+  });
+
+  testWidgets('MfaGateScreen prompts Google Authenticator 6-digit verification (#11)', (tester) async {
+    await tester.pumpWidget(
+      _wrapTest(
+        const MfaGateScreen(
+          state: AuthMfaRequired(
+            needsEnrollment: false,
+            factorId: 'fac-1',
+          ),
+        ),
+        theme: SksTheme.dark(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Google Authenticator Verification'), findsOneWidget);
+    expect(find.text('6-Digit Authenticator Code'), findsOneWidget);
+    expect(find.text('Verify & Enter Panel'), findsOneWidget);
   });
 
   testWidgets('DisplacedSessionScreen renders displacement reason and sign in CTA', (tester) async {

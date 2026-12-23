@@ -8,6 +8,7 @@ import '../../features/unified_ledger/domain/unified_models.dart';
 import '../../features/unified_ledger/presentation/unified_providers.dart';
 import '../../features/unified_ledger/presentation/views/bills_expenses_view.dart';
 import '../../features/unified_ledger/presentation/views/dashboard_view.dart';
+import '../../features/unified_ledger/presentation/views/monthly_audit_view.dart';
 import '../../features/unified_ledger/presentation/views/owners_view.dart';
 import '../../features/unified_ledger/presentation/views/workforce_ledger_view.dart';
 import '../../features/unified_ledger/presentation/views/works_ledger_view.dart';
@@ -25,7 +26,34 @@ class UnifiedMainShell extends ConsumerStatefulWidget {
 }
 
 class _UnifiedMainShellState extends ConsumerState<UnifiedMainShell> {
-  int _selectedIdx = 0; // 0: Dashboard, 1: Owner, 2: Manager, 3: Staff, 4: Work's, 5: Bill & Expenses
+  // 0: Dashboard, 1: Owner, 2: Manager, 3: Staff, 4: Work's, 5: Bill & Expenses, 6: Monthly Audit
+  int _selectedIdx = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _runAuto1stPayroll());
+  }
+
+  Future<void> _runAuto1stPayroll() async {
+    try {
+      final count = await ref
+          .read(unifiedRepositoryProvider)
+          .ensureCurrentMonthPayroll();
+      if (count > 0 && mounted) {
+        invalidateAllUnifiedProviders(ref.invalidate);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '1st-of-month salaries added to pending due ($count updated).',
+            ),
+          ),
+        );
+      }
+    } catch (_) {
+      // Safe no-op in mocked widget tests or offline startup
+    }
+  }
 
   void _goTo(int idx) {
     setState(() => _selectedIdx = idx);
@@ -35,6 +63,7 @@ class _UnifiedMainShellState extends ConsumerState<UnifiedMainShell> {
   Widget build(BuildContext context) {
     ref.watch(unifiedRealtimeCoordinatorProvider);
     final l10n = AppLocalizations.of(context)!;
+    final p = SksPalette.of(context);
 
     final mgrList =
         ref.watch(staffSummariesProvider('manager')).asData?.value ??
@@ -42,8 +71,8 @@ class _UnifiedMainShellState extends ConsumerState<UnifiedMainShell> {
     final stfList =
         ref.watch(staffSummariesProvider('staff')).asData?.value ??
             const <StaffLedgerSummary>[];
-    final mgrPending = mgrList.where((p) => p.pendingBalancePaisa > 0).length;
-    final stfPending = stfList.where((p) => p.pendingBalancePaisa > 0).length;
+    final mgrPending = mgrList.where((x) => x.pendingBalancePaisa > 0).length;
+    final stfPending = stfList.where((x) => x.pendingBalancePaisa > 0).length;
 
     final navItems = <(int, IconData, String, int)>[
       (0, Icons.dashboard_outlined, l10n.navOverview, 0),
@@ -52,6 +81,7 @@ class _UnifiedMainShellState extends ConsumerState<UnifiedMainShell> {
       (3, Icons.badge_outlined, l10n.navStaff, stfPending),
       (4, Icons.work_outline, l10n.navWorkIncome, 0),
       (5, Icons.receipt_long_outlined, l10n.navWorkExpenses, 0),
+      (6, Icons.assessment_outlined, l10n.navAudit, 0),
     ];
 
     final activeTitle = navItems
@@ -67,12 +97,13 @@ class _UnifiedMainShellState extends ConsumerState<UnifiedMainShell> {
           return Scaffold(
             body: Row(
               children: [
-                _buildSidebar(context, l10n, navItems, closeDrawer: false),
+                _buildSidebar(context, p, l10n, navItems, closeDrawer: false),
                 Expanded(
                   child: Column(
                     children: [
                       _buildTopBar(
                         context,
+                        p,
                         l10n,
                         title: activeTitle,
                         showMenu: false,
@@ -92,6 +123,7 @@ class _UnifiedMainShellState extends ConsumerState<UnifiedMainShell> {
             preferredSize: const Size.fromHeight(58),
             child: _buildTopBar(
               context,
+              p,
               l10n,
               title: activeTitle,
               showMenu: true,
@@ -99,11 +131,11 @@ class _UnifiedMainShellState extends ConsumerState<UnifiedMainShell> {
             ),
           ),
           drawer: Drawer(
-            child: _buildSidebar(context, l10n, navItems, closeDrawer: true),
+            child: _buildSidebar(context, p, l10n, navItems, closeDrawer: true),
           ),
           body: Column(
             children: [
-              _buildMobileModuleStrip(navItems),
+              _buildMobileModuleStrip(p, navItems),
               Expanded(child: _buildBody()),
             ],
           ),
@@ -118,18 +150,25 @@ class _UnifiedMainShellState extends ConsumerState<UnifiedMainShell> {
         2 => const WorkforceLedgerView(roleType: 'manager'),
         3 => const WorkforceLedgerView(roleType: 'staff'),
         4 => const WorksLedgerView(),
-        _ => const BillsExpensesView(),
+        5 => const BillsExpensesView(),
+        _ => const MonthlyAuditView(),
       };
 
   Widget _buildSidebar(
     BuildContext context,
+    SksPalette p,
     AppLocalizations l10n,
     List<(int, IconData, String, int)> items, {
     required bool closeDrawer,
   }) {
     return Container(
       width: 246,
-      color: SksColors.inkNavy,
+      decoration: BoxDecoration(
+        color: p.sidebarBg,
+        border: Border(
+          right: BorderSide(color: p.isDark ? p.border : SksColors.borderDark),
+        ),
+      ),
       child: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -204,7 +243,7 @@ class _UnifiedMainShellState extends ConsumerState<UnifiedMainShell> {
                           border: Border(
                             left: BorderSide(
                               color: _selectedIdx == item.$1
-                                  ? SksColors.brass
+                                  ? SksColors.brassDark
                                   : const Color(0x00000000),
                               width: 3,
                             ),
@@ -275,7 +314,7 @@ class _UnifiedMainShellState extends ConsumerState<UnifiedMainShell> {
                     ),
                   ),
                   Text(
-                    '${widget.auth.profile.email} • ${widget.auth.session.slot.dbValue}',
+                    '${widget.auth.profile.email} • ${widget.auth.session.slot.dbValue} • 2FA',
                     style: const TextStyle(
                       color: SksColors.textSecondaryDark,
                       fontSize: 11,
@@ -291,10 +330,13 @@ class _UnifiedMainShellState extends ConsumerState<UnifiedMainShell> {
     );
   }
 
-  Widget _buildMobileModuleStrip(List<(int, IconData, String, int)> items) {
+  Widget _buildMobileModuleStrip(
+    SksPalette p,
+    List<(int, IconData, String, int)> items,
+  ) {
     return Container(
       height: 46,
-      color: SksColors.inkNavy,
+      color: p.sidebarBg,
       child: ListView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
@@ -309,7 +351,7 @@ class _UnifiedMainShellState extends ConsumerState<UnifiedMainShell> {
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   decoration: BoxDecoration(
                     color: _selectedIdx == item.$1
-                        ? SksColors.brass
+                        ? SksColors.brassDark
                         : const Color(0x1FFFFFFF),
                     borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
                   ),
@@ -346,6 +388,7 @@ class _UnifiedMainShellState extends ConsumerState<UnifiedMainShell> {
 
   Widget _buildTopBar(
     BuildContext context,
+    SksPalette p,
     AppLocalizations l10n, {
     required String title,
     required bool showMenu,
@@ -355,8 +398,8 @@ class _UnifiedMainShellState extends ConsumerState<UnifiedMainShell> {
       height: 58,
       padding: EdgeInsets.symmetric(horizontal: compactBar ? 8 : 16),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        border: Border(bottom: BorderSide(color: Theme.of(context).dividerColor)),
+        color: p.surface,
+        border: Border(bottom: BorderSide(color: p.border)),
       ),
       child: Row(
         children: [
@@ -385,23 +428,26 @@ class _UnifiedMainShellState extends ConsumerState<UnifiedMainShell> {
             const SizedBox(width: 8),
           ],
           IconButton(
-            tooltip: 'Dark / Light',
+            tooltip: p.isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
             visualDensity:
                 compactBar ? VisualDensity.compact : VisualDensity.standard,
             onPressed: () => ref.read(themeModeProvider.notifier).toggle(),
-            icon: const Icon(Icons.contrast_outlined, size: 19),
+            icon: Icon(
+              p.isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+              size: 19,
+            ),
           ),
           OutlinedButton(
             style: compactBar
                 ? OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 6),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                     minimumSize: Size.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   )
                 : OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 8),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                     minimumSize: Size.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
@@ -413,7 +459,8 @@ class _UnifiedMainShellState extends ConsumerState<UnifiedMainShell> {
             tooltip: l10n.signOutAction,
             visualDensity:
                 compactBar ? VisualDensity.compact : VisualDensity.standard,
-            onPressed: () => ref.read(authControllerProvider.notifier).signOut(),
+            onPressed: () =>
+                ref.read(authControllerProvider.notifier).signOut(),
             icon: const Icon(Icons.logout_outlined, size: 19),
           ),
         ],

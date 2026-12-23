@@ -80,14 +80,14 @@ class AuthRepository {
   Future<SksAuthState> verifyMfaAndComplete({
     required String factorId,
     required String code,
-    required AppRole portal,
+    String portalName = 'unified',
   }) async {
     try {
       await _client.auth.mfa.challengeAndVerify(
         factorId: factorId,
         code: code.trim(),
       );
-      return await _completeSessionRegistration(portal: portal.dbValue);
+      return await _completeSessionRegistration(portal: portalName);
     } on AuthException catch (e) {
       return AuthMfaRequired(
         needsEnrollment: false,
@@ -103,6 +103,28 @@ class AuthRepository {
     }
   }
 
+  /// Verifies a fresh 6-digit Google Authenticator TOTP code right before
+  /// sensitive history deletions (#8), ensuring a fresh verified challenge.
+  Future<void> verifyFreshTotpCode(String code) async {
+    final trimmed = code.trim();
+    if (!RegExp(r'^\d{6}$').hasMatch(trimmed)) {
+      throw const AuthException('Enter a valid 6-digit Google Authenticator code.');
+    }
+    final factors = await _client.auth.mfa.listFactors();
+    final verified = factors.totp
+        .where((f) => f.status == FactorStatus.verified)
+        .toList();
+    if (verified.isEmpty) {
+      throw const AuthException(
+        'No verified Google Authenticator factor found on this account.',
+      );
+    }
+    await _client.auth.mfa.challengeAndVerify(
+      factorId: verified.first.id,
+      code: trimmed,
+    );
+  }
+
   Future<SksAuthState> restoreSession() async {
     final session = _client.auth.currentSession;
     if (session == null) {
@@ -116,7 +138,6 @@ class AuthRepository {
     }
 
     try {
-      // Exception in RLS allows user to read their own user_device_sessions row even when revoked.
       final rows = await _client
           .from('user_device_sessions')
           .select()
@@ -144,6 +165,11 @@ class AuthRepository {
         );
       }
 
+      // Google Authenticator (AAL2) mandatory on login / reload (#11)
+      if (currentAal() != 'aal2') {
+        return await _prepareMfaPrompt();
+      }
+
       final profileRow = await _client
           .from('profiles')
           .select()
@@ -166,6 +192,9 @@ class AuthRepository {
           ),
         );
       }
+      if (e.message.contains('MFA_REQUIRED')) {
+        return _prepareMfaPrompt();
+      }
       return const AuthSignedOut();
     } catch (_) {
       return const AuthSignedOut();
@@ -175,6 +204,10 @@ class AuthRepository {
   Future<SksAuthState> _completeSessionRegistration({
     required String portal,
   }) async {
+    if (currentAal() != 'aal2') {
+      return _prepareMfaPrompt();
+    }
+
     final fingerprint = await _fingerprintService.getOrCreateFingerprint();
     try {
       final rawSession = await _client.rpc(
@@ -237,16 +270,27 @@ class AuthRepository {
 
   Future<SksAuthState> _prepareMfaPrompt() async {
     final factors = await _client.auth.mfa.listFactors();
-    if (factors.totp.isNotEmpty) {
+    final verified = factors.totp
+        .where((f) => f.status == FactorStatus.verified)
+        .toList();
+    if (verified.isNotEmpty) {
       return AuthMfaRequired(
         needsEnrollment: false,
-        factorId: factors.totp.first.id,
+        factorId: verified.first.id,
       );
     }
+
+    // Clean up any stale unverified TOTP factors so re-enrollment succeeds cleanly
+    for (final stale in factors.totp.where((f) => f.status != FactorStatus.verified)) {
+      try {
+        await _client.auth.mfa.unenroll(stale.id);
+      } catch (_) {}
+    }
+
     final enrolled = await _client.auth.mfa.enroll(
       factorType: FactorType.totp,
       issuer: 'SKS MANAGEMENT',
-      friendlyName: 'SKS Super Admin',
+      friendlyName: 'SKS Authenticator',
     );
     return AuthMfaRequired(
       needsEnrollment: true,
@@ -308,7 +352,6 @@ class AuthRepository {
       }
     } catch (_) {}
     await _fingerprintService.clearPendingPortal();
-    // NEVER use SignOutScope.others — keep simultaneous Mobile/Desktop intact!
     await _client.auth.signOut(scope: SignOutScope.local);
   }
 

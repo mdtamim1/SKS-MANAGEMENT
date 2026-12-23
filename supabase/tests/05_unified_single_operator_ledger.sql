@@ -1,12 +1,16 @@
 begin;
-select extensions.plan(13);
+select extensions.plan(20);
 
 do $$
 declare
   v_op_id uuid := '99990001-0000-4000-8000-000000000001';
   v_sid uuid := '99990001-0000-4000-8000-000000000011';
+  v_fac_id uuid := '99990001-0000-4000-8000-000000000021';
 begin
   insert into auth.users (id, email) values (v_op_id, 't_op@sks.test') on conflict do nothing;
+  insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, secret, created_at, updated_at)
+  values (v_fac_id, v_op_id, 'Test Auth', 'totp', 'verified', 'JBSWY3DPEHPK3PXP', now(), now())
+  on conflict (id) do nothing;
   insert into public.profiles (id, staff_code, full_name, role, email, status)
   values (v_op_id, 'T-OP-1', 'Test Operator', 'super_admin', 't_op@sks.test', 'active')
   on conflict (id) do update set status = 'active';
@@ -29,6 +33,7 @@ select extensions.throws_ok(
   'Anon blocked from ul_create_owner'
 );
 
+-- AAL1 (without Google Authenticator TOTP) must be blocked by unified operator gate (#11)
 reset role;
 select set_config('request.jwt.claims', jsonb_build_object(
   'sub', '99990001-0000-4000-8000-000000000001',
@@ -38,148 +43,269 @@ select set_config('request.jwt.claims', jsonb_build_object(
 )::text, true);
 set local role authenticated;
 
+select extensions.throws_ok(
+  $$select public.ul_create_owner('No MFA Fail', null, 0, null)$$,
+  'P0001',
+  'FORBIDDEN',
+  'AAL1 operator without Google Authenticator blocked from ul_create_owner'
+);
+
+-- Switch to AAL2 (authenticated + verified Google Authenticator)
+reset role;
+select set_config('request.jwt.claims', jsonb_build_object(
+  'sub', '99990001-0000-4000-8000-000000000001',
+  'role', 'authenticated',
+  'aal', 'aal2',
+  'session_id', '99990001-0000-4000-8000-000000000011'
+)::text, true);
+set local role authenticated;
+
+-- Clean test isolation inside rolled-back txn to assert deterministic math
+reset role;
+set local session_replication_role = 'replica';
+delete from public.ledger_owner_txns;
+delete from public.ledger_staff_txns;
+delete from public.ledger_work_txns;
+delete from public.ledger_bills_expenses;
+delete from public.ledger_owners;
+delete from public.ledger_staff;
+delete from public.ledger_works;
+set local session_replication_role = 'origin';
+set local role authenticated;
+
 select extensions.is(
   (select company_cash_balance_paisa from public.v_company_box_dashboard),
   0::bigint,
   'Empty company box starts at 0'
 );
 
--- Owner deposit 10,000 increases Owner balance ONLY; Company Cash Box remains 0 (decoupled)
+-- Create two Owners (A = 10,000, B = 6,000) & Test Insufficient Balance + Transfers + Equal/Custom Splits (#1, #2, #3, #4)
 do $$
 declare
-  v_owner public.ledger_owners;
+  v_owner_a public.ledger_owners;
+  v_owner_b public.ledger_owners;
   v_staff public.ledger_staff;
   v_mgr public.ledger_staff;
   v_work public.ledger_works;
 begin
-  v_owner := public.ul_create_owner('Test Owner A', '01700000000', 0, 'Co-founder');
-  perform public.ul_add_owner_txn(gen_random_uuid(), v_owner.id, 'deposit', 1000000, app.today_dhaka(), 'Cash Capital', null);
+  v_owner_a := public.ul_create_owner('Test Owner A', '01700000000', 0, 'Founder A');
+  v_owner_b := public.ul_create_owner('Test Owner B', '01700000009', 0, 'Founder B');
+  perform public.ul_add_owner_txn(gen_random_uuid(), v_owner_a.id, 'deposit', 1000000, app.today_dhaka(), 'Capital A', null, 'owner_balance');
+  perform public.ul_add_owner_txn(gen_random_uuid(), v_owner_b.id, 'deposit', 600000, app.today_dhaka(), 'Capital B', null, 'owner_balance');
 
-  if (select current_balance_paisa from public.v_owner_ledger_summary where id = v_owner.id) <> 1000000 then
-    raise exception 'Expected owner balance = 1000000';
-  end if;
+  -- Owner deposits remain decoupled from Company Cash Box
   if (select company_cash_balance_paisa from public.v_company_box_dashboard) <> 0 then
-    raise exception 'Expected Company Cash Box = 0 (decoupled from Owner deposit)';
+    raise exception 'Expected Company Cash Box = 0 after Owner deposits';
   end if;
 
+  -- Owner-to-Owner Transfer (#3): Owner A sends 2,000 to Owner B -> A=8,000, B=8,000
+  perform public.ul_transfer_between_owners(gen_random_uuid(), v_owner_a.id, v_owner_b.id, 200000, app.today_dhaka(), 'Loan share');
+  if (select current_balance_paisa from public.v_owner_ledger_summary where id = v_owner_a.id) <> 800000 then
+    raise exception 'Expected Owner A = 800000 after transfer out';
+  end if;
+  if (select current_balance_paisa from public.v_owner_ledger_summary where id = v_owner_b.id) <> 800000 then
+    raise exception 'Expected Owner B = 800000 after transfer in';
+  end if;
+
+  -- Workforce Setup + Jan 1 Auto Payroll Accrual (#12)
   v_staff := public.ul_create_staff('staff', 'Kamrul Staff', '01800000001', 'Electrician', 1000000, app.today_dhaka(), 0, null);
-  v_mgr := public.ul_create_staff('manager', 'Lemon Manager', '01800000002', 'Site Lead', 1500000, app.today_dhaka(), 500000, 'Previous Due 5k');
+  v_mgr := public.ul_create_staff('manager', 'Lemon Manager', '01800000002', 'Site Lead', 1500000, app.today_dhaka(), 500000, 'Prev Due 5k');
 
-  perform app.run_unified_monthly_payroll(date_trunc('month', app.today_dhaka())::date);
-  perform app.run_unified_monthly_payroll(date_trunc('month', app.today_dhaka())::date);
-
+  perform public.sync_unified_monthly_payroll('2027-01-01'::date);
+  perform public.sync_unified_monthly_payroll('2027-01-01'::date);
+  perform public.ul_ensure_current_month_payroll();
   if (select pending_balance_paisa from public.v_staff_ledger_summary where id = v_staff.id) <> 1000000 then
-    raise exception 'Expected staff pending = 1000000';
+    raise exception 'Expected 1st-of-month auto accrual pending = 1000000';
   end if;
   if (select pending_balance_paisa from public.v_staff_ledger_summary where id = v_mgr.id) <> 2000000 then
-    raise exception 'Expected manager pending = 2000000';
+    raise exception 'Expected Manager total pending = 2000000';
   end if;
 
-  -- Create Work 20,000 contract + 10,000 Client Advance => Cash Box becomes +10,000 & Client Due = 10,000
+  -- Pay Staff 6,000 using Owner Balance with NO p_owner_id => Equal Split across A (3k) & B (3k) (#1)
+  perform public.ul_add_staff_txn(gen_random_uuid(), v_staff.id, 'salary_payment', 600000, app.today_dhaka(), 'owner', null, 'Equal Split Salary', null, null);
+  if (select current_balance_paisa from public.v_owner_ledger_summary where id = v_owner_a.id) <> 500000 then
+    raise exception 'Expected Owner A = 500000 after 3k equal split';
+  end if;
+  if (select current_balance_paisa from public.v_owner_ledger_summary where id = v_owner_b.id) <> 500000 then
+    raise exception 'Expected Owner B = 500000 after 3k equal split';
+  end if;
+
+  -- Pay Remaining Staff 4,000 using Custom Owner Split (3k from A, 1k from B) (#1)
+  perform public.ul_add_staff_txn(
+    gen_random_uuid(), v_staff.id, 'salary_payment', 400000, app.today_dhaka(), 'owner', null, 'Custom Split Salary', null,
+    jsonb_build_array(
+      jsonb_build_object('owner_id', v_owner_a.id, 'amount_paisa', 300000),
+      jsonb_build_object('owner_id', v_owner_b.id, 'amount_paisa', 100000)
+    )
+  );
+  if (select pending_balance_paisa from public.v_staff_ledger_summary where id = v_staff.id) <> 0 then
+    raise exception 'Expected staff pending = 0 after split payments';
+  end if;
+  if (select current_balance_paisa from public.v_owner_ledger_summary where id = v_owner_a.id) <> 200000 then
+    raise exception 'Expected Owner A = 200000 after custom split';
+  end if;
+  if (select current_balance_paisa from public.v_owner_ledger_summary where id = v_owner_b.id) <> 400000 then
+    raise exception 'Expected Owner B = 400000 after custom split';
+  end if;
+
+  -- Work creation + Client Advance 10,000 + Edit Contract before completion (#6)
   v_work := public.ul_create_work(
     'Gulshan Setup', 'Mr. Rahim', null, 2000000, 0, app.today_dhaka(), null, null,
-    500000, 'Cable Cost', 'owner', v_owner.id, 1000000
+    200000, 'Cable Cost', 'owner', v_owner_a.id, 1000000
   );
-  if (select collected_paisa from public.v_works_ledger_summary where id = v_work.id) <> 1000000 then
-    raise exception 'Expected work collected = 1000000 from client advance';
-  end if;
-  if (select client_due_paisa from public.v_works_ledger_summary where id = v_work.id) <> 1000000 then
-    raise exception 'Expected work remaining client due = 1000000';
+  if (select net_profit_paisa from public.v_works_ledger_summary where id = v_work.id) <> 1800000 then
+    raise exception 'Expected initial work net profit = 1800000 (20k - 2k)';
   end if;
 
-  -- Pay staff 10,000 from Company Cash Box (which holds 10,000 client advance) -> Box drops back to 0!
-  perform public.ul_add_staff_txn(gen_random_uuid(), v_staff.id, 'salary_payment', 1000000, app.today_dhaka(), 'company_box', null, 'Monthly salary paid', null);
-
-  if (select company_cash_balance_paisa from public.v_company_box_dashboard) <> 0 then
-    raise exception 'Expected box = 0 after paying 10k salary from 10k client advance box';
-  end if;
-  if (select pending_balance_paisa from public.v_staff_ledger_summary where id = v_staff.id) <> 0 then
-    raise exception 'Expected staff pending = 0 after full payment';
+  -- Edit Contract amount up to 25,000 while active (#6)
+  perform public.ul_update_work(v_work.id, 'Gulshan Setup v2', 'Mr. Rahim', null, 2500000, app.today_dhaka(), null, 'Revised contract');
+  if (select net_profit_paisa from public.v_works_ledger_summary where id = v_work.id) <> 2300000 then
+    raise exception 'Expected revised work net profit = 2300000 (25k - 2k)';
   end if;
 
-  perform public.ul_add_owner_txn(gen_random_uuid(), v_owner.id, 'previous_receivable', 500000, app.today_dhaka(), 'Old Due', null);
-  if (select current_balance_paisa from public.v_owner_ledger_summary where id = v_owner.id) <> 1000000 then
-    raise exception 'Expected owner balance = 1000000 (10k + 5k prev - 5k direct work spend)';
+  -- Owner B withdraws 3,000 from Company Cash Box (#4): Box drops 10,000 -> 7,000, Owner B personal remains 4,000!
+  perform public.ul_add_owner_txn(gen_random_uuid(), v_owner_b.id, 'withdraw', 300000, app.today_dhaka(), 'Profit Draw', null, 'company_box');
+  if (select company_cash_balance_paisa from public.v_company_box_dashboard) <> 700000 then
+    raise exception 'Expected Company Cash Box = 700000 after 3k company_box withdraw';
   end if;
-
-  perform public.ul_add_bill_expense(gen_random_uuid(), 'bill', 'Electricity Bill', 'Dec DESCO Bill', 200000, app.today_dhaka(), false, 'unpaid', null, null);
-  perform public.ul_add_bill_expense(gen_random_uuid(), 'expense', 'Office Table', 'Work Desk', 300000, app.today_dhaka(), true, 'owner', v_owner.id, null);
+  if (select current_balance_paisa from public.v_owner_ledger_summary where id = v_owner_b.id) <> 400000 then
+    raise exception 'Expected Owner B personal balance preserved at 400000';
+  end if;
 end $$;
 
 select extensions.is(
   (select company_cash_balance_paisa from public.v_company_box_dashboard),
-  0::bigint,
-  'Company Cash Box remains 0 when owner paid work & office desk directly'
-);
-select extensions.is(
-  (select total_work_profit_paisa from public.v_company_box_dashboard),
-  1500000::bigint,
-  'Work profit equals 15,000 (20k contract - 5k cost)'
-);
-select extensions.is(
-  (select total_company_invest_paisa from public.v_company_box_dashboard),
-  1500000::bigint,
-  'Company invest/overhead = 2k bill + 3k table + 10k paid salary = 15,000'
-);
-select extensions.is(
-  (select merged_net_profit_paisa from public.v_company_box_dashboard),
-  0::bigint,
-  'Merged net = 15,000 work profit - 15,000 company invest = 0'
+  700000::bigint,
+  'Company Cash Box reflects 10k advance minus 3k owner company_box draw = 7,000'
 );
 
+-- Insufficient Balance Checks Everywhere (#2)
+select extensions.throws_ok(
+  $$select public.ul_add_owner_txn(gen_random_uuid(), (select id from public.ledger_owners where name='Test Owner B' limit 1), 'withdraw', 900000, app.today_dhaka(), 'Too much', null, 'company_box')$$,
+  'P0001',
+  null,
+  'Company Box withdraw exceeding 7,000 raises INSUFFICIENT_BALANCE'
+);
+select extensions.throws_ok(
+  $$select public.ul_add_owner_txn(gen_random_uuid(), (select id from public.ledger_owners where name='Test Owner B' limit 1), 'withdraw', 500000, app.today_dhaka(), 'Over personal', null, 'owner_balance')$$,
+  'P0001',
+  null,
+  'Owner personal withdraw exceeding 4,000 raises INSUFFICIENT_BALANCE'
+);
+select extensions.throws_ok(
+  $$select public.ul_transfer_between_owners(gen_random_uuid(), (select id from public.ledger_owners where name='Test Owner B' limit 1), (select id from public.ledger_owners where name='Test Owner A' limit 1), 900000, app.today_dhaka(), null)$$,
+  'P0001',
+  null,
+  'Owner transfer exceeding balance raises INSUFFICIENT_BALANCE'
+);
+select extensions.throws_ok(
+  $$select public.ul_add_staff_txn(gen_random_uuid(), (select id from public.ledger_staff where full_name='Lemon Manager' limit 1), 'salary_payment', 900000, app.today_dhaka(), 'company_box', null, null, null, null)$$,
+  'P0001',
+  null,
+  'Staff salary exceeding Company Cash Box raises INSUFFICIENT_BALANCE'
+);
+select extensions.throws_ok(
+  $$select public.ul_add_bill_expense(gen_random_uuid(), 'bill', 'Rent', 'Office Rent', 900000, app.today_dhaka(), true, 'company_box', null, null)$$,
+  'P0001',
+  null,
+  'Paid Bill exceeding Company Cash Box raises INSUFFICIENT_BALANCE'
+);
+
+-- Unpaid Bill allowed, then paying it from Owner B (4k avail >= 2k) succeeds
 do $$
+declare
+  v_bid uuid;
+  v_oid uuid;
 begin
-  perform public.ul_create_work('Extra Design', 'Client X', null, 1000000, 0, app.today_dhaka(), null, null, 0, null, 'company_box', null, 0);
+  select id into v_oid from public.ledger_owners where name = 'Test Owner B' limit 1;
+  perform public.ul_add_bill_expense(gen_random_uuid(), 'bill', 'Electricity Bill', 'Dec DESCO Bill', 200000, app.today_dhaka(), false, 'unpaid', null, null);
+  select id into v_bid from public.ledger_bills_expenses where is_paid = false limit 1;
+  perform public.ul_mark_bill_paid(v_bid, app.today_dhaka(), 'owner', v_oid);
 end $$;
 
 select extensions.is(
-  (select merged_net_profit_paisa from public.v_company_box_dashboard),
-  1000000::bigint,
-  'Merged net updates live to +10,000 after adding +10,000 work profit'
+  (select unpaid_bills_total_paisa from public.v_company_box_dashboard),
+  0::bigint,
+  'Paid unpaid bill via Owner B lowers unpaid bills to 0'
 );
 
--- Collect remaining 10,000 from first work => Cash Box jumps to +10,000 and 7d income = 20,000
+-- Mark Work Completed & verify Completed Work Immutability (#5 & #6)
 do $$
 declare
   v_wid uuid;
 begin
-  select id into v_wid from public.ledger_works where title = 'Gulshan Setup' limit 1;
-  perform public.ul_add_work_txn(gen_random_uuid(), v_wid, 'client_payment', 1000000, app.today_dhaka(), 'Collection', 'Final payment', 'company_box', null, null);
+  select id into v_wid from public.ledger_works where title = 'Gulshan Setup v2' limit 1;
+  perform public.ul_set_work_status(v_wid, 'completed');
+end $$;
+
+select extensions.throws_ok(
+  $$select public.ul_update_work((select id from public.ledger_works where title='Gulshan Setup v2' limit 1), 'Tampered', null, null, 999900, app.today_dhaka(), null, null)$$,
+  'P0001',
+  null,
+  'Completed work contract cannot be edited'
+);
+select extensions.throws_ok(
+  $$select public.ul_add_work_txn(gen_random_uuid(), (select id from public.ledger_works where title='Gulshan Setup v2' limit 1), 'work_expense', 10000, app.today_dhaka(), null, 'Extra', 'company_box', null, null)$$,
+  'P0001',
+  null,
+  'Completed work cannot receive new transactions'
+);
+select extensions.throws_ok(
+  $$select public.ul_set_work_status((select id from public.ledger_works where title='Gulshan Setup v2' limit 1), 'active')$$,
+  'P0001',
+  null,
+  'Completed work cannot be reopened'
+);
+
+-- Direct SQL DELETE blocked & ul_delete_ledger_entry requires fresh Google Authenticator challenge (#8)
+select extensions.throws_ok(
+  $$delete from public.ledger_owner_txns where tx_type = 'deposit'$$,
+  '42501',
+  null,
+  'Direct SQL DELETE on history table blocked from authenticated role'
+);
+select extensions.throws_ok(
+  $$select public.ul_delete_ledger_entry('owner_txn', (select id from public.ledger_owner_txns where tx_type='transfer_out' limit 1))$$,
+  'P0001',
+  null,
+  'Delete RPC rejects when no fresh 90s Google Authenticator verification exists'
+);
+
+-- Simulate verified Google Authenticator challenge -> ul_delete_ledger_entry removes BOTH paired transfer rows
+reset role;
+insert into auth.mfa_challenges (id, factor_id, created_at, verified_at, ip_address)
+values (gen_random_uuid(), '99990001-0000-4000-8000-000000000021', now(), now(), '127.0.0.1');
+set local role authenticated;
+
+do $$
+declare
+  v_tid uuid;
+begin
+  select id into v_tid from public.ledger_owner_txns where tx_type = 'transfer_out' limit 1;
+  perform public.ul_delete_ledger_entry('owner_txn', v_tid);
 end $$;
 
 select extensions.is(
-  (select company_cash_balance_paisa from public.v_company_box_dashboard),
-  1000000::bigint,
-  'Cash Box equals +10,000 after final client payment'
+  (select count(*)::integer from public.ledger_owner_txns where tx_type in ('transfer_out', 'transfer_in')),
+  0,
+  'Verified Google Authenticator code deletes paired owner transfer cleanly'
+);
+
+-- Yearly Cashflow 12m & Monthly Audit RPC (#9 & #10)
+select extensions.is(
+  (select count(*)::integer from public.v_yearly_cashflow_12m),
+  12,
+  'Yearly cashflow view returns exact 12 monthly buckets'
 );
 select extensions.is(
-  (select income_7d_paisa from public.v_company_box_dashboard),
-  2000000::bigint,
-  '7-day income tracks 10k advance + 10k final collection = 20,000'
+  (public.ul_get_monthly_audit(date_trunc('month', app.today_dhaka())::date)->'profit_merge'->>'works_contract_paisa')::bigint,
+  2500000::bigint,
+  'Monthly overall audit returns revised month works contract & full breakdown'
 );
 select extensions.is(
   (select count(*)::integer from public.v_daily_cashflow_30d),
   30,
-  '30-day cashflow analytics returns exact 30 day buckets'
-);
-
-do $$
-declare
-  v_bid uuid;
-begin
-  select id into v_bid from public.ledger_bills_expenses where is_paid = false limit 1;
-  perform public.ul_mark_bill_paid(v_bid, app.today_dhaka(), 'company_box', null);
-end $$;
-
-select extensions.is(
-  (select company_cash_balance_paisa from public.v_company_box_dashboard),
-  800000::bigint,
-  'Marking 2k unpaid bill paid from box lowers cash box to 8,000'
-);
-select extensions.is(
-  (select unpaid_bills_total_paisa from public.v_company_box_dashboard),
-  0::bigint,
-  'Unpaid bills drops to 0 once marked paid'
+  '30-day cashflow view returns exact 30 daily buckets'
 );
 
 select * from extensions.finish();

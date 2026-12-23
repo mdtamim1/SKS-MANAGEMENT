@@ -86,20 +86,20 @@ class AppLocalizationsEn extends AppLocalizations {
       'Mobile web access is blocked by policy to enforce the 1-Mobile + 1-Desktop device limit. Please open SKS MANAGEMENT on Android.';
 
   @override
-  String get mfaSetupTitle => 'Authenticator Setup Required';
+  String get mfaSetupTitle => 'Google Authenticator Setup';
 
   @override
   String get mfaSetupBody =>
-      'Scan this QR code in Google Authenticator or 1Password, then enter the 6-digit code to activate AAL2 access.';
+      'Scan this QR code in Google Authenticator, then enter the 6-digit code to sign in.';
 
   @override
-  String get mfaVerifyTitle => 'Two-Factor Verification (AAL2)';
+  String get mfaVerifyTitle => 'Google Authenticator Verification';
 
   @override
   String get mfaCodeLabel => '6-Digit Authenticator Code';
 
   @override
-  String get verifyCodeAction => 'Verify & Continue';
+  String get verifyCodeAction => 'Verify & Enter Panel';
 
   @override
   String get syncLive => 'Live • Synced';
@@ -168,7 +168,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get navNotifications => 'Notifications';
 
   @override
-  String get navAudit => 'Reports & Audit';
+  String get navAudit => 'Monthly Audit';
 
   @override
   String get navSessions => 'Active Device Sessions';

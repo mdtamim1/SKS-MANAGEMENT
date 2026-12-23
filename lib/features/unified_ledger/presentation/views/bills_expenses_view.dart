@@ -19,6 +19,7 @@ class _BillsExpensesViewState extends ConsumerState<BillsExpensesView> {
 
   @override
   Widget build(BuildContext context) {
+    final p = SksPalette.of(context);
     final itemsAsync = ref.watch(billsExpensesProvider);
     final items = itemsAsync.asData?.value ?? const <BillExpenseRecord>[];
     final owners =
@@ -97,26 +98,23 @@ class _BillsExpensesViewState extends ConsumerState<BillsExpensesView> {
         Container(
           width: double.infinity,
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          color: SksColors.surfaceAlt,
+          color: p.surfaceAlt,
           child: Wrap(
             spacing: 12,
             runSpacing: 8,
             children: [
-              _SectorStat('SECTOR A: MONTHLY BILLS',
-                  Money(billsTotal), SksColors.warning),
-              _SectorStat('SECTOR B: COMPANY EXPENSES',
-                  Money(expensesTotal), SksColors.inkNavy),
+              _SectorStat('SECTOR A: MONTHLY BILLS', Money(billsTotal), p.warning),
+              _SectorStat(
+                  'SECTOR B: COMPANY EXPENSES', Money(expensesTotal), p.accentInk),
               _SectorStat(
                 'UNPAID / PREVIOUS DUE',
                 Money(unpaidTotal),
-                unpaidTotal > 0 ? SksColors.negative : SksColors.positive,
+                unpaidTotal > 0 ? p.negative : p.positive,
               ),
               _SectorStat(
                 'LINKED DASHBOARD MERGE (PROFIT − INVEST)',
                 box.mergedNetProfit,
-                box.mergedNetProfitPaisa >= 0
-                    ? SksColors.positive
-                    : SksColors.negative,
+                box.mergedNetProfitPaisa >= 0 ? p.positive : p.negative,
                 showPlus: true,
               ),
             ],
@@ -133,8 +131,8 @@ class _BillsExpensesViewState extends ConsumerState<BillsExpensesView> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.receipt_long_outlined,
-                              size: 40, color: SksColors.brass),
+                          Icon(Icons.receipt_long_outlined,
+                              size: 40, color: p.brass),
                           const SizedBox(height: 10),
                           const Text(
                             'No Bills or Expenses Yet',
@@ -163,11 +161,8 @@ class _BillsExpensesViewState extends ConsumerState<BillsExpensesView> {
                     return Card(
                       child: ListTile(
                         leading: CircleAvatar(
-                          backgroundColor: isBill
-                              ? SksColors.warningBg
-                              : SksColors.surfaceAlt,
-                          foregroundColor:
-                              isBill ? SksColors.warning : SksColors.inkNavy,
+                          backgroundColor: isBill ? p.warningBg : p.surfaceAlt,
+                          foregroundColor: isBill ? p.warning : p.accentInk,
                           child: Icon(
                             isBill
                                 ? Icons.electric_bolt_outlined
@@ -188,9 +183,8 @@ class _BillsExpensesViewState extends ConsumerState<BillsExpensesView> {
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 7, vertical: 2),
                               decoration: BoxDecoration(
-                                color: item.isPaid
-                                    ? SksColors.positiveBg
-                                    : SksColors.negativeBg,
+                                color:
+                                    item.isPaid ? p.positiveBg : p.negativeBg,
                                 borderRadius:
                                     BorderRadius.circular(SksSpacing.radiusSm),
                               ),
@@ -199,9 +193,7 @@ class _BillsExpensesViewState extends ConsumerState<BillsExpensesView> {
                                 style: TextStyle(
                                   fontSize: 10,
                                   fontWeight: FontWeight.w700,
-                                  color: item.isPaid
-                                      ? SksColors.positive
-                                      : SksColors.negative,
+                                  color: item.isPaid ? p.positive : p.negative,
                                 ),
                               ),
                             ),
@@ -234,14 +226,16 @@ class _BillsExpensesViewState extends ConsumerState<BillsExpensesView> {
                               ),
                             ),
                             IconButton(
-                              tooltip: 'Delete entry',
+                              tooltip: 'Delete entry (Google Authenticator)',
                               icon: const Icon(Icons.delete_outline, size: 18),
-                              onPressed: () async {
-                                await ref
-                                    .read(unifiedRepositoryProvider)
-                                    .deleteBillExpense(item.id);
-                                invalidateAllUnifiedProviders(ref.invalidate);
-                              },
+                              onPressed: () => showVerifyTotpDeleteDialog(
+                                context,
+                                ref,
+                                entityType: 'bill_expense',
+                                entryId: item.id,
+                                entryTitle: item.title,
+                                amountText: item.amount.format(),
+                              ),
                             ),
                           ],
                         ),
@@ -266,12 +260,13 @@ class _SectorStat extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = SksPalette.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
+        color: p.surface,
         borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
-        border: Border.all(color: Theme.of(context).dividerColor),
+        border: Border.all(color: p.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -279,10 +274,10 @@ class _SectorStat extends StatelessWidget {
         children: [
           Text(
             label,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 9.5,
               fontWeight: FontWeight.w700,
-              color: SksColors.textMuted,
+              color: p.textMuted,
             ),
           ),
           Text(

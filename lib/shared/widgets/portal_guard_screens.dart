@@ -1,7 +1,9 @@
-import 'package:material_ui/material_ui.dart';
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/auth/auth_controller.dart';
 import '../../core/auth/auth_models.dart';
@@ -57,6 +59,7 @@ class AuthWrongPortalScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
+    final p = SksPalette.of(context);
     return Scaffold(
       body: Center(
         child: ConstrainedBox(
@@ -76,14 +79,14 @@ class AuthWrongPortalScreen extends ConsumerWidget {
                         vertical: 4,
                       ),
                       decoration: BoxDecoration(
-                        color: SksColors.negativeBg,
+                        color: p.negativeBg,
                         borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
-                        border: Border.all(color: SksColors.negative),
+                        border: Border.all(color: p.negative),
                       ),
                       child: Text(
                         '${state.attemptedPortal.dbValue.toUpperCase()} ≠ ${state.actualRole.dbValue.toUpperCase()}',
-                        style: const TextStyle(
-                          color: SksColors.negative,
+                        style: TextStyle(
+                          color: p.negative,
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
                         ),
@@ -128,6 +131,7 @@ class DisplacedSessionScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final info = state.info;
+    final p = SksPalette.of(context);
     return Scaffold(
       body: Center(
         child: ConstrainedBox(
@@ -143,9 +147,9 @@ class DisplacedSessionScreen extends ConsumerWidget {
                   children: [
                     Row(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.devices_other_outlined,
-                          color: SksColors.negative,
+                          color: p.negative,
                         ),
                         const SizedBox(width: 8),
                         Expanded(
@@ -166,9 +170,9 @@ class DisplacedSessionScreen extends ConsumerWidget {
                       width: double.infinity,
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: SksColors.surfaceAlt,
+                        color: p.surfaceAlt,
                         borderRadius: BorderRadius.circular(SksSpacing.radiusMd),
-                        border: Border.all(color: SksColors.border),
+                        border: Border.all(color: p.border),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -228,132 +232,288 @@ class _MfaGateScreenState extends ConsumerState<MfaGateScreen> {
   }
 
   String? _extractRawSvg(String? dataUri) {
-    if (dataUri == null) return null;
-    const prefix = 'data:image/svg+xml;utf-8,';
-    if (dataUri.startsWith(prefix)) {
-      return dataUri.substring(prefix.length);
+    if (dataUri == null || dataUri.isEmpty) return null;
+    const utf8Prefix = 'data:image/svg+xml;utf-8,';
+    const b64Prefix = 'data:image/svg+xml;base64,';
+    if (dataUri.startsWith(utf8Prefix)) {
+      final body = dataUri.substring(utf8Prefix.length);
+      return body.contains('%3C') || body.contains('%3c')
+          ? Uri.decodeComponent(body)
+          : body;
+    }
+    if (dataUri.startsWith(b64Prefix)) {
+      try {
+        return utf8.decode(base64Decode(dataUri.substring(b64Prefix.length)));
+      } catch (_) {
+        return null;
+      }
     }
     final idx = dataUri.indexOf('<svg');
-    return idx >= 0 ? dataUri.substring(idx) : null;
+    if (idx >= 0) return dataUri.substring(idx);
+    try {
+      final decoded = Uri.decodeComponent(dataUri);
+      final i2 = decoded.indexOf('<svg');
+      if (i2 >= 0) return decoded.substring(i2);
+    } catch (_) {}
+    return null;
+  }
+
+  void _submit() {
+    final fid = widget.state.factorId;
+    if (fid == null) return;
+    ref.read(authControllerProvider.notifier).verifyMfa(
+          factorId: fid,
+          code: _codeController.text,
+        );
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final p = SksPalette.of(context);
     final rawSvg = _extractRawSvg(widget.state.qrSvgDataUri);
 
     return Scaffold(
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const SksLogo(size: 36),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            widget.state.needsEnrollment
-                                ? l10n.mfaSetupTitle
-                                : l10n.mfaVerifyTitle,
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      widget.state.needsEnrollment
-                          ? l10n.mfaSetupBody
-                          : 'Enter the current 6-digit code from your authenticator app.',
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                    if (rawSvg != null) ...[
-                      const SizedBox(height: 16),
-                      Center(
-                        child: Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFFFFFF),
-                            borderRadius: BorderRadius.circular(SksSpacing.radiusMd),
-                            border: Border.all(color: SksColors.border),
-                          ),
-                          child: SvgPicture.string(rawSvg, width: 180, height: 180),
-                        ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              child: Row(
+                children: [
+                  const SksLogo(size: 30),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      l10n.appTitle,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
                       ),
-                    ],
-                    if (widget.state.totpSecret != null) ...[
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'Secret: ${widget.state.totpSecret}',
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Copy secret',
-                            onPressed: () => Clipboard.setData(
-                              ClipboardData(text: widget.state.totpSecret!),
-                            ),
-                            icon: const Icon(Icons.copy, size: 18),
-                          ),
-                        ],
-                      ),
-                    ],
-                    if (widget.state.errorMessage != null) ...[
-                      const SizedBox(height: 10),
-                      Text(
-                        widget.state.errorMessage!,
-                        style: const TextStyle(color: SksColors.negative, fontSize: 13),
-                      ),
-                    ],
-                    const SizedBox(height: 16),
-                    TextField(
-                      controller: _codeController,
-                      keyboardType: TextInputType.number,
-                      maxLength: 6,
-                      decoration: InputDecoration(labelText: l10n.mfaCodeLabel),
                     ),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        OutlinedButton(
-                          onPressed: () => ref
-                              .read(authControllerProvider.notifier)
-                              .signOut(),
-                          child: Text(l10n.signOutAction),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: FilledButton(
-                            onPressed: widget.state.factorId == null
-                                ? null
-                                : () => ref
-                                    .read(authControllerProvider.notifier)
-                                    .verifyMfa(
-                                      factorId: widget.state.factorId!,
-                                      code: _codeController.text,
+                  ),
+                  IconButton(
+                    tooltip: 'Dark / Light',
+                    onPressed: () =>
+                        ref.read(themeModeProvider.notifier).toggle(),
+                    icon: const Icon(Icons.contrast_outlined, size: 19),
+                  ),
+                  const SizedBox(width: 4),
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () => ref.read(localeProvider.notifier).toggle(),
+                    child: Text(l10n.languageSwitch),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 460),
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(24),
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  width: 40,
+                                  height: 40,
+                                  decoration: BoxDecoration(
+                                    color: SksColors.inkNavy,
+                                    borderRadius: BorderRadius.circular(
+                                      SksSpacing.radiusMd,
                                     ),
-                            child: Text(l10n.verifyCodeAction),
-                          ),
+                                  ),
+                                  child: Icon(
+                                    Icons.verified_user_outlined,
+                                    color: p.brass,
+                                    size: 22,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        widget.state.needsEnrollment
+                                            ? l10n.mfaSetupTitle
+                                            : l10n.mfaVerifyTitle,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleLarge,
+                                      ),
+                                      Text(
+                                        'Google Authenticator • 2FA Required',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: p.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              widget.state.needsEnrollment
+                                  ? l10n.mfaSetupBody
+                                  : 'Open Google Authenticator on your phone and enter the current 6-digit verification code to access the panel.',
+                              style: Theme.of(context).textTheme.bodyMedium,
+                            ),
+                            if (rawSvg != null) ...[
+                              const SizedBox(height: 16),
+                              Center(
+                                child: Container(
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFFFFFF),
+                                    borderRadius: BorderRadius.circular(
+                                      SksSpacing.radiusMd,
+                                    ),
+                                    border: Border.all(color: p.border),
+                                  ),
+                                  child: SvgPicture.string(
+                                    rawSvg,
+                                    width: 180,
+                                    height: 180,
+                                  ),
+                                ),
+                              ),
+                            ],
+                            if (widget.state.totpSecret != null) ...[
+                              const SizedBox(height: 12),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: p.surfaceAlt,
+                                  borderRadius: BorderRadius.circular(
+                                    SksSpacing.radiusSm,
+                                  ),
+                                  border: Border.all(color: p.border),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: SelectableText(
+                                        'Key: ${widget.state.totpSecret}',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall,
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Copy secret key',
+                                      onPressed: () {
+                                        Clipboard.setData(
+                                          ClipboardData(
+                                            text: widget.state.totpSecret!,
+                                          ),
+                                        );
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          const SnackBar(
+                                            content: Text('Setup key copied.'),
+                                          ),
+                                        );
+                                      },
+                                      icon: const Icon(Icons.copy, size: 18),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                            if (widget.state.errorMessage != null) ...[
+                              const SizedBox(height: 12),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: p.negativeBg,
+                                  borderRadius: BorderRadius.circular(
+                                    SksSpacing.radiusSm,
+                                  ),
+                                  border: Border.all(
+                                    color: p.negative.withValues(alpha: 0.45),
+                                  ),
+                                ),
+                                child: Text(
+                                  widget.state.errorMessage!,
+                                  style: TextStyle(
+                                    color: p.negative,
+                                    fontSize: 12.5,
+                                  ),
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 16),
+                            TextField(
+                              controller: _codeController,
+                              autofocus: true,
+                              keyboardType: TextInputType.number,
+                              maxLength: 6,
+                              textInputAction: TextInputAction.done,
+                              onSubmitted: (_) => _submit(),
+                              decoration: InputDecoration(
+                                labelText: l10n.mfaCodeLabel,
+                                prefixIcon: const Icon(
+                                  Icons.security_outlined,
+                                  size: 18,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            Row(
+                              children: [
+                                OutlinedButton(
+                                  onPressed: () => ref
+                                      .read(authControllerProvider.notifier)
+                                      .signOut(),
+                                  child: Text(l10n.signOutAction),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: FilledButton.icon(
+                                    onPressed: widget.state.factorId == null
+                                        ? null
+                                        : _submit,
+                                    icon: const Icon(
+                                      Icons.verified_outlined,
+                                      size: 18,
+                                    ),
+                                    label: Text(l10n.verifyCodeAction),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
-          ),
+          ],
         ),
       ),
     );

@@ -14,22 +14,92 @@ Money tryParseMoney(String text) {
   }
 }
 
+List<OwnerSplitAllocation> computeEqualOwnerSplits(
+  int totalPaisa,
+  List<OwnerLedgerSummary> owners,
+) {
+  if (owners.isEmpty || totalPaisa <= 0) return const [];
+  final n = owners.length;
+  final base = totalPaisa ~/ n;
+  final rem = totalPaisa % n;
+  return [
+    for (var i = 0; i < n; i++)
+      OwnerSplitAllocation(
+        ownerId: owners[i].id,
+        ownerName: owners[i].name,
+        amountPaisa: base + (i < rem ? 1 : 0),
+      ),
+  ];
+}
+
 class _ErrorBanner extends StatelessWidget {
   const _ErrorBanner(this.message);
   final String message;
 
   @override
   Widget build(BuildContext context) {
+    final p = SksPalette.of(context);
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: SksColors.negativeBg,
+        color: p.negativeBg,
         borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
-        border: Border.all(color: SksColors.negative),
+        border: Border.all(color: p.negative.withValues(alpha: 0.6)),
       ),
-      child: Text(
-        message,
-        style: const TextStyle(color: SksColors.negative, fontSize: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.error_outline, size: 16, color: p.negative),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(color: p.negative, fontSize: 12),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InsufficientBalanceBanner extends StatelessWidget {
+  const _InsufficientBalanceBanner({
+    required this.sourceName,
+    required this.availablePaisa,
+    required this.requiredPaisa,
+  });
+
+  final String sourceName;
+  final int availablePaisa;
+  final int requiredPaisa;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = SksPalette.of(context);
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: p.negativeBg,
+        borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
+        border: Border.all(color: p.negative),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.account_balance_wallet_outlined,
+              size: 16, color: p.negative),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Insufficient Balance in $sourceName • Available: ${Money(availablePaisa).format()}, Required: ${Money(requiredPaisa).format()}',
+              style: TextStyle(
+                color: p.negative,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -75,6 +145,7 @@ class _PaymentSourceSelector extends StatelessWidget {
   const _PaymentSourceSelector({
     required this.source,
     required this.owners,
+    required this.companyBoxBalancePaisa,
     required this.selectedOwnerId,
     required this.onSourceChanged,
     required this.onOwnerChanged,
@@ -82,6 +153,7 @@ class _PaymentSourceSelector extends StatelessWidget {
 
   final String source; // 'company_box' | 'owner'
   final List<OwnerLedgerSummary> owners;
+  final int companyBoxBalancePaisa;
   final String? selectedOwnerId;
   final ValueChanged<String> onSourceChanged;
   final ValueChanged<String?> onOwnerChanged;
@@ -93,18 +165,20 @@ class _PaymentSourceSelector extends StatelessWidget {
       children: [
         DropdownButtonFormField<String>(
           initialValue: source,
-          decoration: const InputDecoration(
-            labelText: 'Pay From',
-          ),
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Pay From'),
           items: [
-            const DropdownMenuItem(
+            DropdownMenuItem(
               value: 'company_box',
-              child: Text('Company Cash Box'),
+              child: Text(
+                'Company Cash Box (Avail: ${Money(companyBoxBalancePaisa).format()})',
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
             if (owners.isNotEmpty)
               const DropdownMenuItem(
                 value: 'owner',
-                child: Text('Owner Balance'),
+                child: Text('Owner Balance', overflow: TextOverflow.ellipsis),
               ),
           ],
           onChanged: (v) {
@@ -115,12 +189,16 @@ class _PaymentSourceSelector extends StatelessWidget {
           const SizedBox(height: 10),
           DropdownButtonFormField<String>(
             initialValue: selectedOwnerId ?? owners.first.id,
+            isExpanded: true,
             decoration: const InputDecoration(labelText: 'Select Owner *'),
             items: [
               for (final o in owners)
                 DropdownMenuItem(
                   value: o.id,
-                  child: Text('${o.name} (${o.currentBalance.format()})'),
+                  child: Text(
+                    '${o.name} (Avail: ${o.currentBalance.format()})',
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
             ],
             onChanged: onOwnerChanged,
@@ -132,7 +210,167 @@ class _PaymentSourceSelector extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// 1. Add Owner & Owner Ledger Transaction
+// 0. Google Authenticator History Delete Verification Dialog (#8)
+// ---------------------------------------------------------------------------
+Future<bool> showVerifyTotpDeleteDialog(
+  BuildContext context,
+  WidgetRef ref, {
+  required String entityType, // 'owner_txn' | 'staff_txn' | 'work_txn' | 'bill_expense'
+  required String entryId,
+  required String entryTitle,
+  required String amountText,
+}) async {
+  final res = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => _TotpDeleteDialog(
+      ref: ref,
+      entityType: entityType,
+      entryId: entryId,
+      entryTitle: entryTitle,
+      amountText: amountText,
+    ),
+  );
+  return res ?? false;
+}
+
+class _TotpDeleteDialog extends StatefulWidget {
+  const _TotpDeleteDialog({
+    required this.ref,
+    required this.entityType,
+    required this.entryId,
+    required this.entryTitle,
+    required this.amountText,
+  });
+
+  final WidgetRef ref;
+  final String entityType;
+  final String entryId;
+  final String entryTitle;
+  final String amountText;
+
+  @override
+  State<_TotpDeleteDialog> createState() => _TotpDeleteDialogState();
+}
+
+class _TotpDeleteDialogState extends State<_TotpDeleteDialog> {
+  final _codeCtrl = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _codeCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final code = _codeCtrl.text.trim();
+    if (!RegExp(r'^\d{6}$').hasMatch(code)) {
+      setState(() => _error = 'Enter a 6-digit Google Authenticator code.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.ref.read(unifiedRepositoryProvider).deleteWithTotp(
+            entityType: widget.entityType,
+            entryId: widget.entryId,
+            totpCode: code,
+          );
+      invalidateAllUnifiedProviders(widget.ref.invalidate);
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = e.toString();
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = SksPalette.of(context);
+    return AlertDialog(
+      title: const Row(
+        children: [
+          Icon(Icons.security_outlined, size: 20),
+          SizedBox(width: 8),
+          Expanded(child: Text('Google Authenticator Required')),
+        ],
+      ),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: p.surfaceAlt,
+                borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
+                border: Border.all(color: p.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    widget.entryTitle,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Amount: ${widget.amountText} • Deleting permanently updates all ledgers.',
+                    style: TextStyle(fontSize: 12, color: p.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (_error != null) ...[
+              _ErrorBanner(_error!),
+              const SizedBox(height: 10),
+            ],
+            TextField(
+              controller: _codeCtrl,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              maxLength: 6,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _busy ? null : _submit(),
+              decoration: const InputDecoration(
+                labelText: '6-Digit Google Authenticator Code *',
+                hintText: '123456',
+                prefixIcon: Icon(Icons.pin_outlined, size: 18),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: p.negative,
+            foregroundColor: const Color(0xFFFFFFFF),
+          ),
+          onPressed: _busy ? null : _submit,
+          child: Text(_busy ? 'Verifying...' : 'Verify & Delete'),
+        ),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 1. Add Owner, Owner Ledger Transaction & Owner-to-Owner Transfer (#2, #3, #4)
 // ---------------------------------------------------------------------------
 Future<bool> showAddOwnerDialog(BuildContext context, WidgetRef ref) async {
   final res = await showDialog<bool>(
@@ -191,9 +429,11 @@ class _AddOwnerDialogState extends State<_AddOwnerDialog> {
     try {
       await widget.ref.read(unifiedRepositoryProvider).createOwner(
             name: name,
-            phone: _phoneCtrl.text.trim().isEmpty ? null : _phoneCtrl.text.trim(),
+            phone:
+                _phoneCtrl.text.trim().isEmpty ? null : _phoneCtrl.text.trim(),
             openingBalancePaisa: opening,
-            notes: _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
+            notes:
+                _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
           );
       invalidateAllUnifiedProviders(widget.ref.invalidate);
       if (mounted) Navigator.of(context).pop(true);
@@ -213,7 +453,10 @@ class _AddOwnerDialogState extends State<_AddOwnerDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (_error != null) ...[_ErrorBanner(_error!), const SizedBox(height: 10)],
+              if (_error != null) ...[
+                _ErrorBanner(_error!),
+                const SizedBox(height: 10),
+              ],
               TextField(
                 controller: _nameCtrl,
                 decoration: const InputDecoration(labelText: 'Owner Name *'),
@@ -227,7 +470,8 @@ class _AddOwnerDialogState extends State<_AddOwnerDialog> {
               const SizedBox(height: 10),
               SegmentedButton<bool>(
                 segments: const [
-                  ButtonSegment(value: false, label: Text('Previous Receivable +')),
+                  ButtonSegment(
+                      value: false, label: Text('Previous Receivable +')),
                   ButtonSegment(value: true, label: Text('Previous Payable −')),
                 ],
                 selected: {_openingIsPayable},
@@ -237,7 +481,8 @@ class _AddOwnerDialogState extends State<_AddOwnerDialog> {
               const SizedBox(height: 10),
               TextField(
                 controller: _openingCtrl,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(
                   labelText: 'Opening Previous Balance (৳, Optional)',
                   hintText: '0.00',
@@ -270,14 +515,17 @@ Future<bool> showOwnerTxnDialog(
   BuildContext context,
   WidgetRef ref, {
   required OwnerLedgerSummary owner,
-  required String initialType, // 'deposit' | 'withdraw' | 'previous_receivable' | 'previous_payable'
+  required String initialType,
 }) async {
+  final box =
+      ref.read(companyBoxProvider).asData?.value ?? CompanyBoxDashboard.empty;
   final res = await showDialog<bool>(
     context: context,
     builder: (ctx) => _OwnerTxnDialog(
       ref: ref,
       owner: owner,
       initialType: initialType,
+      companyBoxBalancePaisa: box.companyCashBalancePaisa,
     ),
   );
   return res ?? false;
@@ -288,11 +536,13 @@ class _OwnerTxnDialog extends StatefulWidget {
     required this.ref,
     required this.owner,
     required this.initialType,
+    required this.companyBoxBalancePaisa,
   });
 
   final WidgetRef ref;
   final OwnerLedgerSummary owner;
   final String initialType;
+  final int companyBoxBalancePaisa;
 
   @override
   State<_OwnerTxnDialog> createState() => _OwnerTxnDialogState();
@@ -303,6 +553,7 @@ class _OwnerTxnDialogState extends State<_OwnerTxnDialog> {
   final _titleCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
   late String _txType;
+  String _withdrawSource = 'company_box';
   DateTime _date = DateTime.now();
   bool _saving = false;
   String? _error;
@@ -321,6 +572,16 @@ class _OwnerTxnDialogState extends State<_OwnerTxnDialog> {
     super.dispose();
   }
 
+  int get _enteredPaisa => tryParseMoney(_amountCtrl.text).paisa;
+
+  bool get _hasInsufficientWithdraw {
+    if (_txType != 'withdraw' || _enteredPaisa <= 0) return false;
+    final avail = _withdrawSource == 'company_box'
+        ? widget.companyBoxBalancePaisa
+        : widget.owner.currentBalancePaisa;
+    return avail < _enteredPaisa;
+  }
+
   Future<void> _submit() async {
     int paisa;
     try {
@@ -333,15 +594,38 @@ class _OwnerTxnDialogState extends State<_OwnerTxnDialog> {
       setState(() => _error = 'Amount must be positive.');
       return;
     }
-    setState(() { _saving = true; _error = null; });
+    if (_txType == 'withdraw') {
+      final avail = _withdrawSource == 'company_box'
+          ? widget.companyBoxBalancePaisa
+          : widget.owner.currentBalancePaisa;
+      if (avail < paisa) {
+        final srcName = _withdrawSource == 'company_box'
+            ? 'Company Dashboard Cash Box'
+            : '${widget.owner.name} Balance';
+        setState(
+          () => _error =
+              'Insufficient Balance in $srcName (Available: ${Money(avail).format()}, Required: ${Money(paisa).format()}).',
+        );
+        return;
+      }
+    }
+
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
     try {
       await widget.ref.read(unifiedRepositoryProvider).addOwnerTxn(
             ownerId: widget.owner.id,
             txType: _txType,
             amountPaisa: paisa,
             txDate: _date,
-            title: _titleCtrl.text.trim().isEmpty ? null : _titleCtrl.text.trim(),
-            notes: _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
+            paymentSource:
+                _txType == 'withdraw' ? _withdrawSource : 'owner_balance',
+            title:
+                _titleCtrl.text.trim().isEmpty ? null : _titleCtrl.text.trim(),
+            notes:
+                _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
           );
       invalidateAllUnifiedProviders(widget.ref.invalidate);
       if (mounted) Navigator.of(context).pop(true);
@@ -352,47 +636,90 @@ class _OwnerTxnDialogState extends State<_OwnerTxnDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final availForWithdraw = _withdrawSource == 'company_box'
+        ? widget.companyBoxBalancePaisa
+        : widget.owner.currentBalancePaisa;
+    final srcLabel = _withdrawSource == 'company_box'
+        ? 'Company Dashboard Cash Box'
+        : '${widget.owner.name} Personal Balance';
+
     return AlertDialog(
       title: Text('${widget.owner.name} • Ledger Entry'),
       content: SizedBox(
-        width: 440,
+        width: 450,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (_error != null) ...[_ErrorBanner(_error!), const SizedBox(height: 10)],
+              if (_error != null) ...[
+                _ErrorBanner(_error!),
+                const SizedBox(height: 10),
+              ],
               DropdownButtonFormField<String>(
                 initialValue: _txType,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Entry Type *'),
                 items: const [
+                  DropdownMenuItem(value: 'deposit', child: Text('Deposit Money')),
                   DropdownMenuItem(
-                    value: 'deposit',
-                    child: Text('Deposit Money'),
-                  ),
+                      value: 'withdraw', child: Text('Withdraw Money')),
                   DropdownMenuItem(
-                    value: 'withdraw',
-                    child: Text('Withdraw Money'),
-                  ),
+                      value: 'previous_receivable',
+                      child: Text('Previous Receivable +')),
                   DropdownMenuItem(
-                    value: 'previous_receivable',
-                    child: Text('Previous Receivable +'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'previous_payable',
-                    child: Text('Previous Payable −'),
-                  ),
+                      value: 'previous_payable',
+                      child: Text('Previous Payable −')),
                 ],
                 onChanged: (v) {
                   if (v != null) setState(() => _txType = v);
                 },
               ),
+              if (_txType == 'withdraw') ...[
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: _withdrawSource,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Withdraw From Balance *',
+                  ),
+                  items: [
+                    DropdownMenuItem(
+                      value: 'company_box',
+                      child: Text(
+                        'Company Cash Box (${Money(widget.companyBoxBalancePaisa).format()})',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    DropdownMenuItem(
+                      value: 'owner_balance',
+                      child: Text(
+                        '${widget.owner.name} Balance (${widget.owner.currentBalance.format()})',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _withdrawSource = v);
+                  },
+                ),
+              ],
               const SizedBox(height: 10),
               TextField(
                 controller: _amountCtrl,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                onChanged: (_) => setState(() {}),
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(labelText: 'Amount (৳) *'),
               ),
+              if (_hasInsufficientWithdraw) ...[
+                const SizedBox(height: 10),
+                _InsufficientBalanceBanner(
+                  sourceName: srcLabel,
+                  availablePaisa: availForWithdraw,
+                  requiredPaisa: _enteredPaisa,
+                ),
+              ],
               const SizedBox(height: 10),
               TextField(
                 controller: _titleCtrl,
@@ -421,7 +748,7 @@ class _OwnerTxnDialogState extends State<_OwnerTxnDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: _saving ? null : _submit,
+          onPressed: (_saving || _hasInsufficientWithdraw) ? null : _submit,
           child: Text(_saving ? 'Saving...' : 'Save Entry'),
         ),
       ],
@@ -429,13 +756,253 @@ class _OwnerTxnDialogState extends State<_OwnerTxnDialog> {
   }
 }
 
+Future<bool> showOwnerTransferDialog(
+  BuildContext context,
+  WidgetRef ref, {
+  required OwnerLedgerSummary fromOwner,
+  required List<OwnerLedgerSummary> allOwners,
+}) async {
+  if (allOwners.length < 2) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Add at least two Owners to transfer or borrow money.'),
+      ),
+    );
+    return false;
+  }
+  final res = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => _OwnerTransferDialog(
+      ref: ref,
+      initialFrom: fromOwner,
+      owners: allOwners,
+    ),
+  );
+  return res ?? false;
+}
+
+class _OwnerTransferDialog extends StatefulWidget {
+  const _OwnerTransferDialog({
+    required this.ref,
+    required this.initialFrom,
+    required this.owners,
+  });
+
+  final WidgetRef ref;
+  final OwnerLedgerSummary initialFrom;
+  final List<OwnerLedgerSummary> owners;
+
+  @override
+  State<_OwnerTransferDialog> createState() => _OwnerTransferDialogState();
+}
+
+class _OwnerTransferDialogState extends State<_OwnerTransferDialog> {
+  final _amountCtrl = TextEditingController();
+  final _notesCtrl = TextEditingController();
+  late String _fromId;
+  late String _toId;
+  DateTime _date = DateTime.now();
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _fromId = widget.initialFrom.id;
+    _toId = widget.owners.firstWhere((o) => o.id != _fromId).id;
+  }
+
+  @override
+  void dispose() {
+    _amountCtrl.dispose();
+    _notesCtrl.dispose();
+    super.dispose();
+  }
+
+  OwnerLedgerSummary get _fromOwner =>
+      widget.owners.firstWhere((o) => o.id == _fromId);
+
+  int get _enteredPaisa => tryParseMoney(_amountCtrl.text).paisa;
+
+  bool get _insufficient =>
+      _enteredPaisa > 0 && _fromOwner.currentBalancePaisa < _enteredPaisa;
+
+  void _swap() {
+    setState(() {
+      final oldFrom = _fromId;
+      _fromId = _toId;
+      _toId = oldFrom;
+    });
+  }
+
+  Future<void> _submit() async {
+    if (_fromId == _toId) {
+      setState(() => _error = 'Choose two different owners.');
+      return;
+    }
+    int paisa;
+    try {
+      paisa = Money.parse(_amountCtrl.text).paisa;
+    } catch (_) {
+      setState(() => _error = 'Enter a valid amount.');
+      return;
+    }
+    if (paisa <= 0) {
+      setState(() => _error = 'Transfer amount must be positive.');
+      return;
+    }
+    if (_fromOwner.currentBalancePaisa < paisa) {
+      setState(
+        () => _error =
+            'Insufficient Balance in ${_fromOwner.name} (${_fromOwner.currentBalance.format()}).',
+      );
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.ref.read(unifiedRepositoryProvider).transferBetweenOwners(
+            fromOwnerId: _fromId,
+            toOwnerId: _toId,
+            amountPaisa: paisa,
+            txDate: _date,
+            notes:
+                _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
+          );
+      invalidateAllUnifiedProviders(widget.ref.invalidate);
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      if (mounted) setState(() { _saving = false; _error = e.toString(); });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final toCandidates = widget.owners.where((o) => o.id != _fromId).toList();
+    if (!toCandidates.any((o) => o.id == _toId)) {
+      _toId = toCandidates.first.id;
+    }
+
+    return AlertDialog(
+      title: const Text('Owner-to-Owner Transfer / Borrow'),
+      content: SizedBox(
+        width: 450,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_error != null) ...[
+                _ErrorBanner(_error!),
+                const SizedBox(height: 10),
+              ],
+              DropdownButtonFormField<String>(
+                initialValue: _fromId,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'From Owner *'),
+                items: [
+                  for (final o in widget.owners)
+                    DropdownMenuItem(
+                      value: o.id,
+                      child: Text(
+                        '${o.name} (Avail: ${o.currentBalance.format()})',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (v) {
+                  if (v == null) return;
+                  setState(() {
+                    _fromId = v;
+                    if (_toId == _fromId) {
+                      _toId = widget.owners.firstWhere((o) => o.id != _fromId).id;
+                    }
+                  });
+                },
+              ),
+              Center(
+                child: TextButton.icon(
+                  onPressed: _swap,
+                  icon: const Icon(Icons.swap_vert, size: 18),
+                  label: const Text('Swap Sender / Receiver'),
+                ),
+              ),
+              DropdownButtonFormField<String>(
+                initialValue: _toId,
+                isExpanded: true,
+                decoration:
+                    const InputDecoration(labelText: 'To Owner (Recipient) *'),
+                items: [
+                  for (final o in toCandidates)
+                    DropdownMenuItem(
+                      value: o.id,
+                      child: Text(
+                        '${o.name} (Bal: ${o.currentBalance.format()})',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (v) {
+                  if (v != null) setState(() => _toId = v);
+                },
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _amountCtrl,
+                onChanged: (_) => setState(() {}),
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration:
+                    const InputDecoration(labelText: 'Transfer Amount (৳) *'),
+              ),
+              if (_insufficient) ...[
+                const SizedBox(height: 10),
+                _InsufficientBalanceBanner(
+                  sourceName: _fromOwner.name,
+                  availablePaisa: _fromOwner.currentBalancePaisa,
+                  requiredPaisa: _enteredPaisa,
+                ),
+              ],
+              const SizedBox(height: 10),
+              _DateTile(
+                label: 'Transfer Date',
+                value: _date,
+                onPick: (d) => setState(() => _date = d),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _notesCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Reason / Notes (e.g., Loan / Borrow)',
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: (_saving || _insufficient) ? null : _submit,
+          child: Text(_saving ? 'Transferring...' : 'Confirm Transfer'),
+        ),
+      ],
+    );
+  }
+}
+
 // ---------------------------------------------------------------------------
-// 2. Add Staff / Manager & Staff Ledger Transactions (Pay, Prev Due, Rate)
+// 2. Add Staff / Manager & Salary Payment with Owner Split (#1, #2)
 // ---------------------------------------------------------------------------
 Future<bool> showAddStaffDialog(
   BuildContext context,
   WidgetRef ref, {
-  required String roleType, // 'manager' | 'staff'
+  required String roleType,
 }) async {
   final res = await showDialog<bool>(
     context: context,
@@ -506,18 +1073,23 @@ class _AddStaffDialogState extends State<_AddStaffDialog> {
       if (_openingIsAdvance) openingPaisa = -openingPaisa;
     }
 
-    setState(() { _saving = true; _error = null; });
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
     try {
       await widget.ref.read(unifiedRepositoryProvider).createStaff(
             roleType: widget.roleType,
             fullName: name,
-            phone: _phoneCtrl.text.trim().isEmpty ? null : _phoneCtrl.text.trim(),
+            phone:
+                _phoneCtrl.text.trim().isEmpty ? null : _phoneCtrl.text.trim(),
             designation:
                 _desigCtrl.text.trim().isEmpty ? null : _desigCtrl.text.trim(),
             monthlySalaryPaisa: salaryPaisa,
             joinDate: _joinDate,
             openingDuePaisa: openingPaisa,
-            notes: _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
+            notes:
+                _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
           );
       invalidateAllUnifiedProviders(widget.ref.invalidate);
       if (mounted) Navigator.of(context).pop(true);
@@ -538,7 +1110,10 @@ class _AddStaffDialogState extends State<_AddStaffDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (_error != null) ...[_ErrorBanner(_error!), const SizedBox(height: 10)],
+              if (_error != null) ...[
+                _ErrorBanner(_error!),
+                const SizedBox(height: 10),
+              ],
               TextField(
                 controller: _nameCtrl,
                 decoration: InputDecoration(labelText: '$roleLabel Name *'),
@@ -565,7 +1140,8 @@ class _AddStaffDialogState extends State<_AddStaffDialog> {
               const SizedBox(height: 10),
               TextField(
                 controller: _salaryCtrl,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(
                   labelText: 'Monthly Salary Rate (৳ • Auto added 1st of month)',
                   hintText: '10000.00',
@@ -590,7 +1166,8 @@ class _AddStaffDialogState extends State<_AddStaffDialog> {
               const SizedBox(height: 10),
               TextField(
                 controller: _openingCtrl,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(
                   labelText: 'Previous Balance (৳, Optional)',
                   hintText: '0.00',
@@ -634,7 +1211,8 @@ Future<bool> showEditStaffRateDialog(
       content: TextField(
         controller: ctrl,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        decoration: const InputDecoration(labelText: 'Monthly Salary Rate (৳) *'),
+        decoration:
+            const InputDecoration(labelText: 'Monthly Salary Rate (৳) *'),
       ),
       actions: [
         TextButton(
@@ -665,8 +1243,10 @@ Future<bool> showStaffTxnDialog(
   WidgetRef ref, {
   required StaffLedgerSummary person,
   required List<OwnerLedgerSummary> owners,
-  required String initialType, // 'salary_payment' | 'previous_due' | 'advance_taken'
+  required String initialType,
 }) async {
+  final box =
+      ref.read(companyBoxProvider).asData?.value ?? CompanyBoxDashboard.empty;
   final res = await showDialog<bool>(
     context: context,
     builder: (ctx) => _StaffTxnDialog(
@@ -674,6 +1254,7 @@ Future<bool> showStaffTxnDialog(
       person: person,
       owners: owners,
       initialType: initialType,
+      companyBoxBalancePaisa: box.companyCashBalancePaisa,
     ),
   );
   return res ?? false;
@@ -685,12 +1266,14 @@ class _StaffTxnDialog extends StatefulWidget {
     required this.person,
     required this.owners,
     required this.initialType,
+    required this.companyBoxBalancePaisa,
   });
 
   final WidgetRef ref;
   final StaffLedgerSummary person;
   final List<OwnerLedgerSummary> owners;
   final String initialType;
+  final int companyBoxBalancePaisa;
 
   @override
   State<_StaffTxnDialog> createState() => _StaffTxnDialogState();
@@ -702,7 +1285,8 @@ class _StaffTxnDialogState extends State<_StaffTxnDialog> {
   final _notesCtrl = TextEditingController();
   late String _txType;
   String _source = 'company_box';
-  String? _ownerId;
+  bool _customOwnerSplit = false; // false = Equal Split across all owners (#1)
+  late final Map<String, TextEditingController> _splitCtrls;
   DateTime _date = DateTime.now();
   bool _saving = false;
   String? _error;
@@ -711,12 +1295,28 @@ class _StaffTxnDialogState extends State<_StaffTxnDialog> {
   void initState() {
     super.initState();
     _txType = widget.initialType;
-    _ownerId = widget.owners.isNotEmpty ? widget.owners.first.id : null;
     final defaultAmt =
         (_txType == 'salary_payment' && widget.person.pendingBalancePaisa > 0)
             ? (widget.person.pendingBalancePaisa / 100).toStringAsFixed(2)
             : '';
     _amountCtrl = TextEditingController(text: defaultAmt);
+    _splitCtrls = {
+      for (final o in widget.owners) o.id: TextEditingController(),
+    };
+    _seedCustomSplitsFromEqual();
+  }
+
+  void _seedCustomSplitsFromEqual() {
+    final total = tryParseMoney(_amountCtrl.text).paisa;
+    final eq = computeEqualOwnerSplits(total, widget.owners);
+    for (final s in eq) {
+      _splitCtrls[s.ownerId]?.text = (s.amountPaisa / 100).toStringAsFixed(2);
+    }
+    if (eq.isEmpty) {
+      for (final c in _splitCtrls.values) {
+        c.text = '';
+      }
+    }
   }
 
   @override
@@ -724,7 +1324,54 @@ class _StaffTxnDialogState extends State<_StaffTxnDialog> {
     _amountCtrl.dispose();
     _titleCtrl.dispose();
     _notesCtrl.dispose();
+    for (final c in _splitCtrls.values) {
+      c.dispose();
+    }
     super.dispose();
+  }
+
+  int get _enteredPaisa => tryParseMoney(_amountCtrl.text).paisa;
+
+  List<OwnerSplitAllocation> _currentOwnerSplits() {
+    if (!_customOwnerSplit) {
+      return computeEqualOwnerSplits(_enteredPaisa, widget.owners);
+    }
+    return [
+      for (final o in widget.owners)
+        OwnerSplitAllocation(
+          ownerId: o.id,
+          ownerName: o.name,
+          amountPaisa: tryParseMoney(_splitCtrls[o.id]?.text ?? '').paisa,
+        ),
+    ];
+  }
+
+  String? _balanceFailureMessage() {
+    if (_txType == 'previous_due' || _enteredPaisa <= 0) return null;
+    if (_source == 'company_box') {
+      if (widget.companyBoxBalancePaisa < _enteredPaisa) {
+        return 'Company Cash Box has ${Money(widget.companyBoxBalancePaisa).format()}, required ${Money(_enteredPaisa).format()}';
+      }
+      return null;
+    }
+    if (widget.owners.isEmpty) {
+      return 'Add at least one Owner before paying from Owner balance.';
+    }
+    final splits = _currentOwnerSplits();
+    if (_customOwnerSplit) {
+      final sum = splits.fold<int>(0, (s, a) => s + a.amountPaisa);
+      if (sum != _enteredPaisa) {
+        return 'Custom split total (${Money(sum).format()}) must equal Amount (${Money(_enteredPaisa).format()}).';
+      }
+    }
+    for (final sp in splits) {
+      if (sp.amountPaisa <= 0) continue;
+      final owner = widget.owners.firstWhere((o) => o.id == sp.ownerId);
+      if (owner.currentBalancePaisa < sp.amountPaisa) {
+        return 'Insufficient Balance in ${owner.name}: Available ${owner.currentBalance.format()}, Split share ${Money(sp.amountPaisa).format()}';
+      }
+    }
+    return null;
   }
 
   Future<void> _submit() async {
@@ -740,12 +1387,20 @@ class _StaffTxnDialogState extends State<_StaffTxnDialog> {
       return;
     }
     final useSource = _txType == 'previous_due' ? 'ledger_only' : _source;
-    if (useSource == 'owner' && _ownerId == null) {
-      setState(() => _error = 'Select an Owner first.');
+    final failMsg = _balanceFailureMessage();
+    if (failMsg != null) {
+      setState(() => _error = failMsg);
       return;
     }
 
-    setState(() { _saving = true; _error = null; });
+    final splits = useSource == 'owner'
+        ? _currentOwnerSplits().where((s) => s.amountPaisa > 0).toList()
+        : null;
+
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
     try {
       await widget.ref.read(unifiedRepositoryProvider).addStaffTxn(
             personId: widget.person.id,
@@ -753,9 +1408,11 @@ class _StaffTxnDialogState extends State<_StaffTxnDialog> {
             amountPaisa: paisa,
             txDate: _date,
             paymentSource: useSource,
-            ownerId: useSource == 'owner' ? _ownerId : null,
-            title: _titleCtrl.text.trim().isEmpty ? null : _titleCtrl.text.trim(),
-            notes: _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
+            ownerSplits: _customOwnerSplit ? splits : null,
+            title:
+                _titleCtrl.text.trim().isEmpty ? null : _titleCtrl.text.trim(),
+            notes:
+                _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
           );
       invalidateAllUnifiedProviders(widget.ref.invalidate);
       if (mounted) Navigator.of(context).pop(true);
@@ -766,27 +1423,40 @@ class _StaffTxnDialogState extends State<_StaffTxnDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final p = SksPalette.of(context);
+    final splits = _source == 'owner' && _txType != 'previous_due'
+        ? _currentOwnerSplits()
+        : const <OwnerSplitAllocation>[];
+    final liveProblem = _balanceFailureMessage();
+    final splitSum = splits.fold<int>(0, (s, a) => s + a.amountPaisa);
+
     return AlertDialog(
       title: Text('${widget.person.fullName} • Entry'),
       content: SizedBox(
-        width: 450,
+        width: 480,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (_error != null) ...[_ErrorBanner(_error!), const SizedBox(height: 10)],
+              if (_error != null) ...[
+                _ErrorBanner(_error!),
+                const SizedBox(height: 10),
+              ],
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: SksColors.surfaceAlt,
+                  color: p.surfaceAlt,
                   borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
-                  border: Border.all(color: SksColors.border),
+                  border: Border.all(color: p.border),
                 ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('Current Pending Balance:', style: TextStyle(fontSize: 12)),
+                    Text(
+                      'Current Pending Balance:',
+                      style: TextStyle(fontSize: 12, color: p.textSecondary),
+                    ),
                     Text(
                       widget.person.pendingBalance.format(),
                       style: const TextStyle(
@@ -800,6 +1470,7 @@ class _StaffTxnDialogState extends State<_StaffTxnDialog> {
               const SizedBox(height: 10),
               DropdownButtonFormField<String>(
                 initialValue: _txType,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Action Type *'),
                 items: const [
                   DropdownMenuItem(
@@ -822,18 +1493,182 @@ class _StaffTxnDialogState extends State<_StaffTxnDialog> {
               const SizedBox(height: 10),
               TextField(
                 controller: _amountCtrl,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                onChanged: (_) {
+                  if (!_customOwnerSplit) {
+                    _seedCustomSplitsFromEqual();
+                  }
+                  setState(() {});
+                },
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(labelText: 'Amount (৳) *'),
               ),
               if (_txType != 'previous_due') ...[
                 const SizedBox(height: 10),
-                _PaymentSourceSelector(
-                  source: _source,
-                  owners: widget.owners,
-                  selectedOwnerId: _ownerId,
-                  onSourceChanged: (s) => setState(() => _source = s),
-                  onOwnerChanged: (id) => setState(() => _ownerId = id),
+                DropdownButtonFormField<String>(
+                  initialValue: _source,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Pay From'),
+                  items: [
+                    DropdownMenuItem(
+                      value: 'company_box',
+                      child: Text(
+                        'Company Cash Box (Avail: ${Money(widget.companyBoxBalancePaisa).format()})',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (widget.owners.isNotEmpty)
+                      DropdownMenuItem(
+                        value: 'owner',
+                        child: Text(
+                          'Owner Balance(s) (${widget.owners.length} Owners)',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _source = v);
+                  },
                 ),
+                if (_source == 'owner' && widget.owners.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  SegmentedButton<bool>(
+                    segments: const [
+                      ButtonSegment(
+                          value: false, label: Text('Equal Split (All)')),
+                      ButtonSegment(
+                          value: true, label: Text('Custom per Owner')),
+                    ],
+                    selected: {_customOwnerSplit},
+                    onSelectionChanged: (s) {
+                      setState(() {
+                        _customOwnerSplit = s.first;
+                        if (_customOwnerSplit) _seedCustomSplitsFromEqual();
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: p.surfaceAlt,
+                      borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
+                      border: Border.all(color: p.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              _customOwnerSplit
+                                  ? 'ENTER DEDUCTION PER OWNER'
+                                  : 'AUTO EQUAL SPLIT ACROSS OWNERS',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: p.textMuted,
+                              ),
+                            ),
+                            Text(
+                              'Total: ${Money(splitSum).format()}',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: splitSum == _enteredPaisa
+                                    ? p.positive
+                                    : p.negative,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        for (final o in widget.owners) ...[
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: _customOwnerSplit
+                                ? Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              o.name,
+                                              style: const TextStyle(
+                                                  fontWeight: FontWeight.w600,
+                                                  fontSize: 13),
+                                            ),
+                                            Text(
+                                              'Avail: ${o.currentBalance.format()}',
+                                              style: TextStyle(
+                                                  fontSize: 11,
+                                                  color: o.currentBalancePaisa <= 0
+                                                      ? p.negative
+                                                      : p.textSecondary),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      SizedBox(
+                                        width: 130,
+                                        child: TextField(
+                                          controller: _splitCtrls[o.id],
+                                          onChanged: (_) => setState(() {}),
+                                          keyboardType: const TextInputType
+                                              .numberWithOptions(decimal: true),
+                                          decoration: const InputDecoration(
+                                            isDense: true,
+                                            labelText: '৳ Cut',
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  )
+                                : Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          '${o.name} (Avail: ${o.currentBalance.format()})',
+                                          style: const TextStyle(fontSize: 12.5),
+                                        ),
+                                      ),
+                                      Builder(builder: (_) {
+                                        final amt = splits
+                                            .firstWhere((s) => s.ownerId == o.id,
+                                                orElse: () => OwnerSplitAllocation(
+                                                    ownerId: o.id,
+                                                    ownerName: o.name,
+                                                    amountPaisa: 0))
+                                            .amountPaisa;
+                                        final short =
+                                            amt > 0 && o.currentBalancePaisa < amt;
+                                        return Text(
+                                          '−${Money(amt).format()}${short ? ' (Insufficient)' : ''}',
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                            color:
+                                                short ? p.negative : p.textPrimary,
+                                          ),
+                                        );
+                                      }),
+                                    ],
+                                  ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+                if (liveProblem != null) ...[
+                  const SizedBox(height: 10),
+                  _ErrorBanner(liveProblem),
+                ],
               ],
               const SizedBox(height: 10),
               _DateTile(
@@ -844,7 +1679,8 @@ class _StaffTxnDialogState extends State<_StaffTxnDialog> {
               const SizedBox(height: 10),
               TextField(
                 controller: _titleCtrl,
-                decoration: const InputDecoration(labelText: 'Description (Optional)'),
+                decoration:
+                    const InputDecoration(labelText: 'Description (Optional)'),
               ),
               const SizedBox(height: 10),
               TextField(
@@ -861,7 +1697,7 @@ class _StaffTxnDialogState extends State<_StaffTxnDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: _saving ? null : _submit,
+          onPressed: (_saving || liveProblem != null) ? null : _submit,
           child: Text(_saving ? 'Saving...' : 'Confirm'),
         ),
       ],
@@ -870,24 +1706,35 @@ class _StaffTxnDialogState extends State<_StaffTxnDialog> {
 }
 
 // ---------------------------------------------------------------------------
-// 3. Create Work & Work Transactions
+// 3. Create Work, Edit Contract/Work (while active) & Work Transactions (#2,#5,#6)
 // ---------------------------------------------------------------------------
 Future<bool> showCreateWorkDialog(
   BuildContext context,
   WidgetRef ref, {
   required List<OwnerLedgerSummary> owners,
 }) async {
+  final box =
+      ref.read(companyBoxProvider).asData?.value ?? CompanyBoxDashboard.empty;
   final res = await showDialog<bool>(
     context: context,
-    builder: (ctx) => _CreateWorkDialog(ref: ref, owners: owners),
+    builder: (ctx) => _CreateWorkDialog(
+      ref: ref,
+      owners: owners,
+      companyBoxBalancePaisa: box.companyCashBalancePaisa,
+    ),
   );
   return res ?? false;
 }
 
 class _CreateWorkDialog extends StatefulWidget {
-  const _CreateWorkDialog({required this.ref, required this.owners});
+  const _CreateWorkDialog({
+    required this.ref,
+    required this.owners,
+    required this.companyBoxBalancePaisa,
+  });
   final WidgetRef ref;
   final List<OwnerLedgerSummary> owners;
+  final int companyBoxBalancePaisa;
 
   @override
   State<_CreateWorkDialog> createState() => _CreateWorkDialogState();
@@ -927,6 +1774,19 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
     super.dispose();
   }
 
+  (bool, String, int, int) _checkExpenseBalance() {
+    final exp = tryParseMoney(_expenseCtrl.text).paisa;
+    if (exp <= 0) return (false, '', 0, 0);
+    if (_expSource == 'company_box') {
+      final avail =
+          widget.companyBoxBalancePaisa + tryParseMoney(_advanceCtrl.text).paisa;
+      return (avail < exp, 'Company Cash Box', avail, exp);
+    }
+    if (_ownerId == null) return (true, 'Owner', 0, exp);
+    final o = widget.owners.firstWhere((e) => e.id == _ownerId);
+    return (o.currentBalancePaisa < exp, o.name, o.currentBalancePaisa, exp);
+  }
+
   Future<void> _submit() async {
     final title = _titleCtrl.text.trim();
     if (title.isEmpty) {
@@ -944,11 +1804,18 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
       setState(() => _error = 'Amounts cannot be negative.');
       return;
     }
-    if (expPaisa > 0 && _expSource == 'owner' && _ownerId == null) {
-      setState(() => _error = 'Select an Owner for initial expense.');
+    final (short, srcName, avail, req) = _checkExpenseBalance();
+    if (short) {
+      setState(
+        () => _error =
+            'Insufficient Balance in $srcName (Available: ${Money(avail).format()}, Required: ${Money(req).format()}).',
+      );
       return;
     }
-    setState(() { _saving = true; _error = null; });
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
     try {
       await widget.ref.read(unifiedRepositoryProvider).createWork(
             title: title,
@@ -959,7 +1826,8 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
             contractAmountPaisa: contractPaisa,
             openingDuePaisa: prevDuePaisa,
             workDate: _workDate,
-            notes: _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
+            notes:
+                _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
             initialExpensePaisa: expPaisa,
             initialExpenseSource: _expSource,
             initialOwnerId: _expSource == 'owner' ? _ownerId : null,
@@ -974,12 +1842,14 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final p = SksPalette.of(context);
     final contract = tryParseMoney(_contractCtrl.text).paisa;
     final advance = tryParseMoney(_advanceCtrl.text).paisa;
     final exp = tryParseMoney(_expenseCtrl.text).paisa;
     final prevDue = tryParseMoney(_prevDueCtrl.text).paisa;
     final profit = contract - exp;
     final remainingDue = contract + prevDue - advance;
+    final (short, srcName, avail, req) = _checkExpenseBalance();
 
     return AlertDialog(
       title: const Text('New Work'),
@@ -990,7 +1860,10 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (_error != null) ...[_ErrorBanner(_error!), const SizedBox(height: 10)],
+              if (_error != null) ...[
+                _ErrorBanner(_error!),
+                const SizedBox(height: 10),
+              ],
               TextField(
                 controller: _titleCtrl,
                 decoration: const InputDecoration(
@@ -1004,7 +1877,8 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
                   Expanded(
                     child: TextField(
                       controller: _clientCtrl,
-                      decoration: const InputDecoration(labelText: 'Client / Party'),
+                      decoration:
+                          const InputDecoration(labelText: 'Client / Party'),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -1024,7 +1898,8 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
                     child: TextField(
                       controller: _contractCtrl,
                       onChanged: (_) => setState(() {}),
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
                       decoration: const InputDecoration(
                         labelText: 'Contract Amount (৳) *',
                         hintText: '20000.00',
@@ -1036,7 +1911,8 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
                     child: TextField(
                       controller: _advanceCtrl,
                       onChanged: (_) => setState(() {}),
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
                       decoration: const InputDecoration(
                         labelText: 'Client Advance (৳, Optional)',
                         hintText: '0.00',
@@ -1049,7 +1925,8 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
               TextField(
                 controller: _expenseCtrl,
                 onChanged: (_) => setState(() {}),
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(
                   labelText: 'Initial Expense (৳, Optional)',
                   hintText: '0.00',
@@ -1060,21 +1937,29 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
                 _PaymentSourceSelector(
                   source: _expSource,
                   owners: widget.owners,
+                  companyBoxBalancePaisa: widget.companyBoxBalancePaisa + advance,
                   selectedOwnerId: _ownerId,
                   onSourceChanged: (s) => setState(() => _expSource = s),
                   onOwnerChanged: (id) => setState(() => _ownerId = id),
                 ),
+                if (short) ...[
+                  const SizedBox(height: 10),
+                  _InsufficientBalanceBanner(
+                    sourceName: srcName,
+                    availablePaisa: avail,
+                    requiredPaisa: req,
+                  ),
+                ],
               ],
               const SizedBox(height: 10),
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: profit >= 0 ? SksColors.positiveBg : SksColors.negativeBg,
+                  color: profit >= 0 ? p.positiveBg : p.negativeBg,
                   borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
                   border: Border.all(
-                    color: profit >= 0
-                        ? SksColors.positive.withValues(alpha: 0.4)
-                        : SksColors.negative.withValues(alpha: 0.4),
+                    color: (profit >= 0 ? p.positive : p.negative)
+                        .withValues(alpha: 0.4),
                   ),
                 ),
                 child: Column(
@@ -1084,14 +1969,15 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
                       children: [
                         const Text(
                           'Auto Net Profit (Contract − Expense)',
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                          style: TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w700),
                         ),
                         Text(
                           Money(profit).format(showPlusSign: true),
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
-                            color: profit >= 0 ? SksColors.positive : SksColors.negative,
+                            color: profit >= 0 ? p.positive : p.negative,
                             fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
@@ -1101,9 +1987,10 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text(
+                        Text(
                           'Remaining Client Due',
-                          style: TextStyle(fontSize: 11.5),
+                          style:
+                              TextStyle(fontSize: 11.5, color: p.textSecondary),
                         ),
                         Text(
                           Money(remainingDue).format(),
@@ -1125,7 +2012,8 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
                     child: TextField(
                       controller: _prevDueCtrl,
                       onChanged: (_) => setState(() {}),
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
                       decoration: const InputDecoration(
                         labelText: 'Previous Client Due (Optional)',
                         hintText: '0.00',
@@ -1157,8 +2045,245 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: _saving ? null : _submit,
+          onPressed: (_saving || short) ? null : _submit,
           child: Text(_saving ? 'Creating...' : 'Create Work'),
+        ),
+      ],
+    );
+  }
+}
+
+Future<bool> showEditWorkDialog(
+  BuildContext context,
+  WidgetRef ref, {
+  required WorkLedgerSummary work,
+}) async {
+  if (work.isCompleted) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Completed work is locked and cannot be edited.'),
+      ),
+    );
+    return false;
+  }
+  final res = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => _EditWorkDialog(ref: ref, work: work),
+  );
+  return res ?? false;
+}
+
+class _EditWorkDialog extends StatefulWidget {
+  const _EditWorkDialog({required this.ref, required this.work});
+  final WidgetRef ref;
+  final WorkLedgerSummary work;
+
+  @override
+  State<_EditWorkDialog> createState() => _EditWorkDialogState();
+}
+
+class _EditWorkDialogState extends State<_EditWorkDialog> {
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _clientCtrl;
+  late final TextEditingController _phoneCtrl;
+  late final TextEditingController _contractCtrl;
+  late final TextEditingController _notesCtrl;
+  late DateTime _workDate;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _titleCtrl = TextEditingController(text: widget.work.title);
+    _clientCtrl = TextEditingController(text: widget.work.clientName ?? '');
+    _phoneCtrl = TextEditingController(text: widget.work.clientPhone ?? '');
+    _contractCtrl = TextEditingController(
+      text: (widget.work.contractAmountPaisa / 100).toStringAsFixed(2),
+    );
+    _notesCtrl = TextEditingController(text: widget.work.notes ?? '');
+    _workDate = DateTime.tryParse(widget.work.workDate) ?? DateTime.now();
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _clientCtrl.dispose();
+    _phoneCtrl.dispose();
+    _contractCtrl.dispose();
+    _notesCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final title = _titleCtrl.text.trim();
+    if (title.isEmpty) {
+      setState(() => _error = 'Work title is required.');
+      return;
+    }
+    int contractPaisa;
+    try {
+      contractPaisa = Money.parse(_contractCtrl.text).paisa;
+    } catch (_) {
+      setState(() => _error = 'Enter a valid contract amount.');
+      return;
+    }
+    if (contractPaisa < 0) {
+      setState(() => _error = 'Contract amount cannot be negative.');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.ref.read(unifiedRepositoryProvider).updateWork(
+            workId: widget.work.id,
+            title: title,
+            clientName:
+                _clientCtrl.text.trim().isEmpty ? null : _clientCtrl.text.trim(),
+            clientPhone:
+                _phoneCtrl.text.trim().isEmpty ? null : _phoneCtrl.text.trim(),
+            contractAmountPaisa: contractPaisa,
+            workDate: _workDate,
+            notes:
+                _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
+          );
+      invalidateAllUnifiedProviders(widget.ref.invalidate);
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      if (mounted) setState(() { _saving = false; _error = e.toString(); });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = SksPalette.of(context);
+    final contract = tryParseMoney(_contractCtrl.text).paisa;
+    final newProfit = contract - widget.work.totalExpensePaisa;
+    final newDue =
+        contract + widget.work.previousDuePaisa - widget.work.collectedPaisa;
+
+    return AlertDialog(
+      title: Text('Edit Work / Contract • ${widget.work.workCode}'),
+      content: SizedBox(
+        width: 460,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_error != null) ...[
+                _ErrorBanner(_error!),
+                const SizedBox(height: 10),
+              ],
+              TextField(
+                controller: _titleCtrl,
+                decoration: const InputDecoration(labelText: 'Work Title *'),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _clientCtrl,
+                      decoration:
+                          const InputDecoration(labelText: 'Client / Party'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: _phoneCtrl,
+                      keyboardType: TextInputType.phone,
+                      decoration: const InputDecoration(labelText: 'Phone'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _contractCtrl,
+                      onChanged: (_) => setState(() {}),
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(
+                        labelText: 'Contract Money (৳) *',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _DateTile(
+                      label: 'Work Date',
+                      value: _workDate,
+                      onPick: (d) => setState(() => _workDate = d),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: newProfit >= 0 ? p.positiveBg : p.negativeBg,
+                  borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
+                  border: Border.all(
+                    color: (newProfit >= 0 ? p.positive : p.negative)
+                        .withValues(alpha: 0.4),
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Updated Net Profit',
+                            style: TextStyle(fontSize: 12)),
+                        Text(
+                          Money(newProfit).format(showPlusSign: true),
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: newProfit >= 0 ? p.positive : p.negative,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Updated Client Due',
+                            style: TextStyle(fontSize: 12)),
+                        Text(
+                          Money(newDue).format(),
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _notesCtrl,
+                decoration: const InputDecoration(labelText: 'Notes'),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _saving ? null : _submit,
+          child: Text(_saving ? 'Updating...' : 'Save Changes'),
         ),
       ],
     );
@@ -1170,8 +2295,18 @@ Future<bool> showWorkTxnDialog(
   WidgetRef ref, {
   required WorkLedgerSummary work,
   required List<OwnerLedgerSummary> owners,
-  required String initialType, // 'work_expense' | 'client_payment' | 'previous_client_due'
+  required String initialType,
 }) async {
+  if (work.isCompleted) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Completed work is locked and cannot be edited.'),
+      ),
+    );
+    return false;
+  }
+  final box =
+      ref.read(companyBoxProvider).asData?.value ?? CompanyBoxDashboard.empty;
   final res = await showDialog<bool>(
     context: context,
     builder: (ctx) => _WorkTxnDialog(
@@ -1179,6 +2314,7 @@ Future<bool> showWorkTxnDialog(
       work: work,
       owners: owners,
       initialType: initialType,
+      companyBoxBalancePaisa: box.companyCashBalancePaisa,
     ),
   );
   return res ?? false;
@@ -1190,12 +2326,14 @@ class _WorkTxnDialog extends StatefulWidget {
     required this.work,
     required this.owners,
     required this.initialType,
+    required this.companyBoxBalancePaisa,
   });
 
   final WidgetRef ref;
   final WorkLedgerSummary work;
   final List<OwnerLedgerSummary> owners;
   final String initialType;
+  final int companyBoxBalancePaisa;
 
   @override
   State<_WorkTxnDialog> createState() => _WorkTxnDialogState();
@@ -1234,6 +2372,23 @@ class _WorkTxnDialogState extends State<_WorkTxnDialog> {
     super.dispose();
   }
 
+  (bool, String, int, int) _checkExpenseBalance() {
+    if (_txType != 'work_expense') return (false, '', 0, 0);
+    final amt = tryParseMoney(_amountCtrl.text).paisa;
+    if (amt <= 0) return (false, '', 0, 0);
+    if (_source == 'company_box') {
+      return (
+        widget.companyBoxBalancePaisa < amt,
+        'Company Cash Box',
+        widget.companyBoxBalancePaisa,
+        amt,
+      );
+    }
+    if (_ownerId == null) return (true, 'Owner', 0, amt);
+    final o = widget.owners.firstWhere((e) => e.id == _ownerId);
+    return (o.currentBalancePaisa < amt, o.name, o.currentBalancePaisa, amt);
+  }
+
   Future<void> _submit() async {
     int paisa;
     try {
@@ -1251,11 +2406,18 @@ class _WorkTxnDialogState extends State<_WorkTxnDialog> {
         : _txType == 'previous_client_due'
             ? 'ledger_only'
             : _source;
-    if (useSource == 'owner' && _ownerId == null) {
-      setState(() => _error = 'Select an Owner.');
+    final (short, srcName, avail, req) = _checkExpenseBalance();
+    if (short) {
+      setState(
+        () => _error =
+            'Insufficient Balance in $srcName (Available: ${Money(avail).format()}, Required: ${Money(req).format()}).',
+      );
       return;
     }
-    setState(() { _saving = true; _error = null; });
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
     try {
       await widget.ref.read(unifiedRepositoryProvider).addWorkTxn(
             workId: widget.work.id,
@@ -1268,7 +2430,8 @@ class _WorkTxnDialogState extends State<_WorkTxnDialog> {
                 _titleCtrl.text.trim().isEmpty ? null : _titleCtrl.text.trim(),
             paymentSource: useSource,
             ownerId: useSource == 'owner' ? _ownerId : null,
-            notes: _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
+            notes:
+                _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
           );
       invalidateAllUnifiedProviders(widget.ref.invalidate);
       if (mounted) Navigator.of(context).pop(true);
@@ -1279,6 +2442,7 @@ class _WorkTxnDialogState extends State<_WorkTxnDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final (short, srcName, avail, req) = _checkExpenseBalance();
     return AlertDialog(
       title: Text('${widget.work.workCode} • ${widget.work.title}'),
       content: SizedBox(
@@ -1288,9 +2452,13 @@ class _WorkTxnDialogState extends State<_WorkTxnDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (_error != null) ...[_ErrorBanner(_error!), const SizedBox(height: 10)],
+              if (_error != null) ...[
+                _ErrorBanner(_error!),
+                const SizedBox(height: 10),
+              ],
               DropdownButtonFormField<String>(
                 initialValue: _txType,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Entry Type *'),
                 items: const [
                   DropdownMenuItem(
@@ -1325,9 +2493,11 @@ class _WorkTxnDialogState extends State<_WorkTxnDialog> {
                   Expanded(
                     child: TextField(
                       controller: _amountCtrl,
+                      onChanged: (_) => setState(() {}),
                       keyboardType:
                           const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(labelText: 'Amount (৳) *'),
+                      decoration:
+                          const InputDecoration(labelText: 'Amount (৳) *'),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -1352,10 +2522,19 @@ class _WorkTxnDialogState extends State<_WorkTxnDialog> {
                 _PaymentSourceSelector(
                   source: _source,
                   owners: widget.owners,
+                  companyBoxBalancePaisa: widget.companyBoxBalancePaisa,
                   selectedOwnerId: _ownerId,
                   onSourceChanged: (s) => setState(() => _source = s),
                   onOwnerChanged: (id) => setState(() => _ownerId = id),
                 ),
+                if (short) ...[
+                  const SizedBox(height: 10),
+                  _InsufficientBalanceBanner(
+                    sourceName: srcName,
+                    availablePaisa: avail,
+                    requiredPaisa: req,
+                  ),
+                ],
               ],
               const SizedBox(height: 10),
               TextField(
@@ -1372,7 +2551,7 @@ class _WorkTxnDialogState extends State<_WorkTxnDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: _saving ? null : _submit,
+          onPressed: (_saving || short) ? null : _submit,
           child: Text(_saving ? 'Saving...' : 'Save'),
         ),
       ],
@@ -1381,20 +2560,23 @@ class _WorkTxnDialogState extends State<_WorkTxnDialog> {
 }
 
 // ---------------------------------------------------------------------------
-// 4. Add Bill or Company Expense (2 Distinct Sectors)
+// 4. Add Bill or Company Expense + Mark Paid with Sufficiency (#2)
 // ---------------------------------------------------------------------------
 Future<bool> showAddBillExpenseDialog(
   BuildContext context,
   WidgetRef ref, {
-  required String initialSector, // 'bill' | 'expense'
+  required String initialSector,
   required List<OwnerLedgerSummary> owners,
 }) async {
+  final box =
+      ref.read(companyBoxProvider).asData?.value ?? CompanyBoxDashboard.empty;
   final res = await showDialog<bool>(
     context: context,
     builder: (ctx) => _AddBillExpenseDialog(
       ref: ref,
       initialSector: initialSector,
       owners: owners,
+      companyBoxBalancePaisa: box.companyCashBalancePaisa,
     ),
   );
   return res ?? false;
@@ -1405,11 +2587,13 @@ class _AddBillExpenseDialog extends StatefulWidget {
     required this.ref,
     required this.initialSector,
     required this.owners,
+    required this.companyBoxBalancePaisa,
   });
 
   final WidgetRef ref;
   final String initialSector;
   final List<OwnerLedgerSummary> owners;
+  final int companyBoxBalancePaisa;
 
   @override
   State<_AddBillExpenseDialog> createState() => _AddBillExpenseDialogState();
@@ -1461,6 +2645,23 @@ class _AddBillExpenseDialogState extends State<_AddBillExpenseDialog> {
     super.dispose();
   }
 
+  (bool, String, int, int) _checkBalance() {
+    if (!_isPaid) return (false, '', 0, 0);
+    final amt = tryParseMoney(_amountCtrl.text).paisa;
+    if (amt <= 0) return (false, '', 0, 0);
+    if (_source == 'company_box') {
+      return (
+        widget.companyBoxBalancePaisa < amt,
+        'Company Cash Box',
+        widget.companyBoxBalancePaisa,
+        amt,
+      );
+    }
+    if (_ownerId == null) return (true, 'Owner', 0, amt);
+    final o = widget.owners.firstWhere((e) => e.id == _ownerId);
+    return (o.currentBalancePaisa < amt, o.name, o.currentBalancePaisa, amt);
+  }
+
   Future<void> _submit() async {
     final title = _titleCtrl.text.trim();
     if (title.isEmpty) {
@@ -1478,11 +2679,18 @@ class _AddBillExpenseDialogState extends State<_AddBillExpenseDialog> {
       setState(() => _error = 'Amount must be positive.');
       return;
     }
-    if (_isPaid && _source == 'owner' && _ownerId == null) {
-      setState(() => _error = 'Select an Owner.');
+    final (short, srcName, avail, req) = _checkBalance();
+    if (short) {
+      setState(
+        () => _error =
+            'Insufficient Balance in $srcName (Available: ${Money(avail).format()}, Required: ${Money(req).format()}).',
+      );
       return;
     }
-    setState(() { _saving = true; _error = null; });
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
     try {
       await widget.ref.read(unifiedRepositoryProvider).addBillExpense(
             sector: _sector,
@@ -1493,7 +2701,8 @@ class _AddBillExpenseDialogState extends State<_AddBillExpenseDialog> {
             isPaid: _isPaid,
             paymentSource: _isPaid ? _source : 'unpaid',
             ownerId: _isPaid && _source == 'owner' ? _ownerId : null,
-            notes: _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
+            notes:
+                _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
           );
       invalidateAllUnifiedProviders(widget.ref.invalidate);
       if (mounted) Navigator.of(context).pop(true);
@@ -1506,6 +2715,7 @@ class _AddBillExpenseDialogState extends State<_AddBillExpenseDialog> {
   Widget build(BuildContext context) {
     final cats = _sector == 'bill' ? _billCats : _expCats;
     if (!cats.contains(_category)) _category = cats.first;
+    final (short, srcName, avail, req) = _checkBalance();
 
     return AlertDialog(
       title: Text(
@@ -1518,17 +2728,15 @@ class _AddBillExpenseDialogState extends State<_AddBillExpenseDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (_error != null) ...[_ErrorBanner(_error!), const SizedBox(height: 10)],
+              if (_error != null) ...[
+                _ErrorBanner(_error!),
+                const SizedBox(height: 10),
+              ],
               SegmentedButton<String>(
                 segments: const [
+                  ButtonSegment(value: 'bill', label: Text('Monthly Bill')),
                   ButtonSegment(
-                    value: 'bill',
-                    label: Text('Monthly Bill'),
-                  ),
-                  ButtonSegment(
-                    value: 'expense',
-                    label: Text('Company Expense'),
-                  ),
+                      value: 'expense', label: Text('Company Expense')),
                 ],
                 selected: {_sector},
                 onSelectionChanged: (s) => setState(() {
@@ -1540,9 +2748,14 @@ class _AddBillExpenseDialogState extends State<_AddBillExpenseDialog> {
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 initialValue: _category,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Category *'),
                 items: [
-                  for (final c in cats) DropdownMenuItem(value: c, child: Text(c)),
+                  for (final c in cats)
+                    DropdownMenuItem(
+                      value: c,
+                      child: Text(c, overflow: TextOverflow.ellipsis),
+                    ),
                 ],
                 onChanged: (v) {
                   if (v != null) setState(() => _category = v);
@@ -1563,9 +2776,11 @@ class _AddBillExpenseDialogState extends State<_AddBillExpenseDialog> {
                   Expanded(
                     child: TextField(
                       controller: _amountCtrl,
+                      onChanged: (_) => setState(() {}),
                       keyboardType:
                           const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(labelText: 'Amount (৳) *'),
+                      decoration:
+                          const InputDecoration(labelText: 'Amount (৳) *'),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -1596,10 +2811,19 @@ class _AddBillExpenseDialogState extends State<_AddBillExpenseDialog> {
                 _PaymentSourceSelector(
                   source: _source,
                   owners: widget.owners,
+                  companyBoxBalancePaisa: widget.companyBoxBalancePaisa,
                   selectedOwnerId: _ownerId,
                   onSourceChanged: (s) => setState(() => _source = s),
                   onOwnerChanged: (id) => setState(() => _ownerId = id),
                 ),
+                if (short) ...[
+                  const SizedBox(height: 10),
+                  _InsufficientBalanceBanner(
+                    sourceName: srcName,
+                    availablePaisa: avail,
+                    requiredPaisa: req,
+                  ),
+                ],
               ],
               const SizedBox(height: 10),
               TextField(
@@ -1616,7 +2840,7 @@ class _AddBillExpenseDialogState extends State<_AddBillExpenseDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: _saving ? null : _submit,
+          onPressed: (_saving || short) ? null : _submit,
           child: Text(_saving ? 'Saving...' : 'Save'),
         ),
       ],
@@ -1630,60 +2854,98 @@ Future<bool> showMarkBillPaidDialog(
   required BillExpenseRecord bill,
   required List<OwnerLedgerSummary> owners,
 }) async {
+  final box =
+      ref.read(companyBoxProvider).asData?.value ?? CompanyBoxDashboard.empty;
   var source = 'company_box';
   var ownerId = owners.isNotEmpty ? owners.first.id : null;
   var date = DateTime.now();
+  String? error;
 
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setState) => AlertDialog(
-        title: Text('Pay Bill • ${bill.title}'),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('Amount: ${bill.amount.format()}',
-                  style: const TextStyle(fontWeight: FontWeight.w700)),
-              const SizedBox(height: 12),
-              _PaymentSourceSelector(
-                source: source,
-                owners: owners,
-                selectedOwnerId: ownerId,
-                onSourceChanged: (s) => setState(() => source = s),
-                onOwnerChanged: (id) => setState(() => ownerId = id),
-              ),
-              const SizedBox(height: 10),
-              _DateTile(
-                label: 'Paid Date',
-                value: date,
-                onPick: (d) => setState(() => date = d),
-              ),
-            ],
+      builder: (ctx, setState) {
+        final avail = source == 'company_box'
+            ? box.companyCashBalancePaisa
+            : (ownerId != null
+                ? owners
+                    .firstWhere((o) => o.id == ownerId)
+                    .currentBalancePaisa
+                : 0);
+        final srcName = source == 'company_box'
+            ? 'Company Cash Box'
+            : (ownerId != null
+                ? owners.firstWhere((o) => o.id == ownerId).name
+                : 'Owner');
+        final short = avail < bill.amountPaisa;
+
+        return AlertDialog(
+          title: Text('Pay Bill • ${bill.title}'),
+          content: SizedBox(
+            width: 440,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (error != null) ...[
+                  _ErrorBanner(error!),
+                  const SizedBox(height: 10),
+                ],
+                Text('Amount: ${bill.amount.format()}',
+                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 12),
+                _PaymentSourceSelector(
+                  source: source,
+                  owners: owners,
+                  companyBoxBalancePaisa: box.companyCashBalancePaisa,
+                  selectedOwnerId: ownerId,
+                  onSourceChanged: (s) => setState(() => source = s),
+                  onOwnerChanged: (id) => setState(() => ownerId = id),
+                ),
+                if (short) ...[
+                  const SizedBox(height: 10),
+                  _InsufficientBalanceBanner(
+                    sourceName: srcName,
+                    availablePaisa: avail,
+                    requiredPaisa: bill.amountPaisa,
+                  ),
+                ],
+                const SizedBox(height: 10),
+                _DateTile(
+                  label: 'Paid Date',
+                  value: date,
+                  onPick: (d) => setState(() => date = d),
+                ),
+              ],
+            ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              await ref.read(unifiedRepositoryProvider).markBillPaid(
-                    billId: bill.id,
-                    paidDate: date,
-                    paymentSource: source,
-                    ownerId: source == 'owner' ? ownerId : null,
-                  );
-              invalidateAllUnifiedProviders(ref.invalidate);
-              if (ctx.mounted) Navigator.of(ctx).pop(true);
-            },
-            child: const Text('Mark Paid'),
-          ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: short
+                  ? null
+                  : () async {
+                      try {
+                        await ref.read(unifiedRepositoryProvider).markBillPaid(
+                              billId: bill.id,
+                              paidDate: date,
+                              paymentSource: source,
+                              ownerId: source == 'owner' ? ownerId : null,
+                            );
+                        invalidateAllUnifiedProviders(ref.invalidate);
+                        if (ctx.mounted) Navigator.of(ctx).pop(true);
+                      } catch (e) {
+                        setState(() => error = e.toString());
+                      }
+                    },
+              child: const Text('Mark Paid'),
+            ),
+          ],
+        );
+      },
     ),
   );
   return ok ?? false;
