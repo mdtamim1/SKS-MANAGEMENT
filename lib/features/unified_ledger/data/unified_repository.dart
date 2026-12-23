@@ -509,4 +509,9 @@ class UnifiedRepository {
     );
     return MonthlyAuditReport.fromJson(Map<String, dynamic>.from(res as Map));
   }
+
+  Future<Map<String, dynamic>> exportFullBackup() async {
+    final res = await _client.rpc('ul_export_full_backup');
+    return Map<String, dynamic>.from(res as Map);
+  }
 }

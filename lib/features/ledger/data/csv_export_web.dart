@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:typed_data';
 
@@ -16,7 +17,7 @@ Future<bool> downloadTextFile(
   String content,
   String mimeType,
 ) async {
-  final bytes = Uint8List.fromList(content.codeUnits);
+  final bytes = Uint8List.fromList(utf8.encode(content));
   final blob = web.Blob(
     [bytes.toJS].toJS,
     web.BlobPropertyBag(type: mimeType),

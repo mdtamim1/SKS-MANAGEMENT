@@ -1,8 +1,13 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/money/money.dart';
 import '../../../../core/theme/sks_tokens.dart';
+import '../../../ledger/data/csv_export_stub.dart'
+    if (dart.library.js_interop) '../../../ledger/data/csv_export_web.dart';
 import '../../data/monthly_audit_pdf_service.dart';
 import '../../domain/unified_models.dart';
 import '../unified_providers.dart';
@@ -32,6 +37,96 @@ class _MonthlyAuditViewState extends ConsumerState<MonthlyAuditView> {
 
   final _pdfService = MonthlyAuditPdfService();
   bool _printing = false;
+  bool _backingUp = false;
+
+  Future<void> _exportFullJsonBackup() async {
+    setState(() => _backingUp = true);
+    try {
+      final snapshot =
+          await ref.read(unifiedRepositoryProvider).exportFullBackup();
+      final pretty = const JsonEncoder.withIndent('  ').convert(snapshot);
+      final stamp = DateTime.now()
+          .toIso8601String()
+          .replaceAll(':', '-')
+          .split('.')
+          .first;
+      final filename = 'SKS_Full_Backup_$stamp.json';
+      final downloaded = await downloadJsonFile(filename, pretty);
+      final counts = Map<String, dynamic>.from(
+        (snapshot['counts'] as Map?) ?? const {},
+      );
+      final summary =
+          'Owners: ${counts['ledger_owners'] ?? 0}, Staff/Mgr: ${counts['ledger_staff'] ?? 0}, Works: ${counts['ledger_works'] ?? 0}, Txns: ${(counts['ledger_owner_txns'] ?? 0) + (counts['ledger_staff_txns'] ?? 0) + (counts['ledger_work_txns'] ?? 0) + (counts['ledger_bills_expenses'] ?? 0)}';
+
+      if (!mounted) return;
+      if (downloaded) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Full JSON backup downloaded ($filename) • $summary'),
+          ),
+        );
+      } else {
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Row(
+              children: [
+                Icon(Icons.backup_outlined, size: 20),
+                SizedBox(width: 8),
+                Expanded(child: Text('Full Database Backup Ready')),
+              ],
+            ),
+            content: SizedBox(
+              width: 440,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('File: $filename',
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 4),
+                  Text(summary),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'Copy the full JSON backup below and save it to Google Drive, Notes, or safe storage.',
+                    style: TextStyle(fontSize: 12.5),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Close'),
+              ),
+              FilledButton.icon(
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: pretty));
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Full JSON backup copied to clipboard.'),
+                      ),
+                    );
+                  }
+                },
+                icon: const Icon(Icons.copy_outlined, size: 16),
+                label: const Text('Copy Backup JSON'),
+              ),
+            ],
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Backup failed: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _backingUp = false);
+    }
+  }
 
   Future<void> _printColor(MonthlyAuditReport report) async {
     setState(() => _printing = true);
@@ -165,6 +260,11 @@ class _MonthlyAuditViewState extends ConsumerState<MonthlyAuditView> {
                 runSpacing: 8,
                 children: [
                   OutlinedButton.icon(
+                    onPressed: _backingUp ? null : _exportFullJsonBackup,
+                    icon: const Icon(Icons.download_outlined, size: 17),
+                    label: Text(_backingUp ? 'Exporting...' : 'Backup JSON'),
+                  ),
+                  OutlinedButton.icon(
                     onPressed: (report == null || _printing)
                         ? null
                         : () => _downloadColorPdf(report),
@@ -209,6 +309,11 @@ class _MonthlyAuditViewState extends ConsumerState<MonthlyAuditView> {
                   _AuditBillsSection(items: report.billsExpenses),
                   const SizedBox(height: 16),
                   _AuditOwnersSection(owners: report.owners),
+                  const SizedBox(height: 16),
+                  _AuditBackupSection(
+                    backingUp: _backingUp,
+                    onBackup: _exportFullJsonBackup,
+                  ),
                 ],
               ),
             ),
@@ -734,6 +839,71 @@ class _AuditOwnersSection extends StatelessWidget {
                   ),
                 ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AuditBackupSection extends StatelessWidget {
+  const _AuditBackupSection({
+    required this.backingUp,
+    required this.onBackup,
+  });
+
+  final bool backingUp;
+  final VoidCallback onBackup;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = SksPalette.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: LayoutBuilder(
+          builder: (ctx, c) {
+            final info = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '6. OFFLINE DATABASE BACKUP (JSON)',
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Download a complete snapshot of Owners, Managers, Staff, Works, Bills, Expenses & all transactions.',
+                  style: TextStyle(fontSize: 12, color: p.textSecondary),
+                ),
+              ],
+            );
+            final btn = FilledButton.tonalIcon(
+              onPressed: backingUp ? null : onBackup,
+              icon: const Icon(Icons.backup_outlined, size: 17),
+              label: Text(
+                backingUp ? 'Exporting Backup...' : 'Download Full Backup (.json)',
+              ),
+            );
+            if (c.maxWidth >= 680) {
+              return Row(
+                children: [
+                  Expanded(child: info),
+                  const SizedBox(width: 12),
+                  btn,
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                info,
+                const SizedBox(height: 12),
+                btn,
+              ],
+            );
+          },
         ),
       ),
     );

@@ -178,6 +178,13 @@ Deno.serve(async (req: Request) => {
     ["audit_logs", "created_at"],
     ["notifications", "created_at"],
     ["notification_deliveries", "created_at"],
+    ["ledger_owners", "created_at"],
+    ["ledger_owner_txns", "created_at"],
+    ["ledger_staff", "created_at"],
+    ["ledger_staff_txns", "created_at"],
+    ["ledger_works", "created_at"],
+    ["ledger_work_txns", "created_at"],
+    ["ledger_bills_expenses", "created_at"],
   ];
 
   const tables: Record<string, Record<string, unknown>[]> = {};

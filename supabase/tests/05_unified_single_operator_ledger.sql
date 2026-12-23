@@ -1,5 +1,5 @@
 begin;
-select extensions.plan(30);
+select extensions.plan(33);
 
 do $$
 declare
@@ -31,6 +31,18 @@ select extensions.throws_ok(
   '42501',
   null,
   'Anon blocked from ul_create_owner'
+);
+select extensions.throws_ok(
+  $$select * from public.app_keepalive_heartbeats$$,
+  '42501',
+  null,
+  'Anon blocked from app_keepalive_heartbeats'
+);
+select extensions.throws_ok(
+  $$select public.ul_export_full_backup()$$,
+  '42501',
+  null,
+  'Anon blocked from ul_export_full_backup'
 );
 
 -- AAL1 (without Google Authenticator TOTP) must be blocked by unified operator gate (#11)
@@ -442,6 +454,25 @@ select extensions.is(
   (select count(*)::integer from public.ledger_owner_txns where owner_id = (select id from public.ledger_owners where name = 'Test Owner B Updated' limit 1)),
   5,
   'Soft-deleted owner retains all 5 historical txns (capital + 2 salary splits + box draw + paid bill)'
+);
+
+-- ERP v5 Free-Tier Backup Check: Full JSON snapshot includes all 7 ledger_* tables
+select extensions.is(
+  (
+    select (
+      (b->'tables' ? 'ledger_owners')
+      and (b->'tables' ? 'ledger_owner_txns')
+      and (b->'tables' ? 'ledger_staff')
+      and (b->'tables' ? 'ledger_staff_txns')
+      and (b->'tables' ? 'ledger_works')
+      and (b->'tables' ? 'ledger_work_txns')
+      and (b->'tables' ? 'ledger_bills_expenses')
+      and ((b->'counts'->>'ledger_owners')::integer = 2)
+    )
+    from public.ul_export_full_backup() as b
+  ),
+  true,
+  'ul_export_full_backup returns full JSON backup covering all 7 unified ledger tables'
 );
 
 select * from extensions.finish();

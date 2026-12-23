@@ -503,13 +503,21 @@ void main() {
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
 
-      // #10: Monthly Audit module renders overall audit + Color Print
+      // #10: Monthly Audit module renders overall audit + Color Print + Full Offline JSON Backup
       await tester.tap(find.text('Monthly Audit'));
       await tester.pumpAndSettle();
       expect(find.text('OVERALL MONTHLY AUDIT • DECEMBER 2026'), findsOneWidget);
       expect(find.text('1. COMPANY CASH BOX RECONCILIATION'), findsOneWidget);
-      expect(find.text('Color Print'), findsOneWidget);
+      expect(find.text('Backup JSON'), findsOneWidget);
       expect(find.text('Save Color PDF'), findsOneWidget);
+      expect(find.text('Color Print'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('6. OFFLINE DATABASE BACKUP (JSON)'),
+        300,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(find.text('6. OFFLINE DATABASE BACKUP (JSON)'), findsOneWidget);
+      expect(find.text('Download Full Backup (.json)'), findsOneWidget);
     },
   );
 

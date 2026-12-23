@@ -1,0 +1,21 @@
+name: Supabase Keep-Alive
+
+on:
+  schedule:
+    # Run every 2 days at 04:17 UTC (10:17 AM Asia/Dhaka) to prevent 7-day Free Tier pause
+    - cron: '17 4 */2 * *'
+  workflow_dispatch:
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping Supabase Edge Function & Postgres Heartbeat
+        run: |
+          set -euo pipefail
+          resp=$(curl -fsSL -X POST \
+            -H "x-keepalive-source: github_actions" \
+            "https://pbltpitciznkiyzlxxll.supabase.co/functions/v1/keep-alive")
+          echo "Keep-alive response: $resp"
+          echo "$resp" | grep -q '"status":"alive"'
