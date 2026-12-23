@@ -160,6 +160,10 @@ class _PaymentSourceSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final activeOwners = owners.where((o) => o.isActive).toList();
+    final effectiveOwnerId = activeOwners.any((o) => o.id == selectedOwnerId)
+        ? selectedOwnerId
+        : (activeOwners.isNotEmpty ? activeOwners.first.id : null);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -175,7 +179,7 @@ class _PaymentSourceSelector extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            if (owners.isNotEmpty)
+            if (activeOwners.isNotEmpty)
               const DropdownMenuItem(
                 value: 'owner',
                 child: Text('Owner Balance', overflow: TextOverflow.ellipsis),
@@ -185,14 +189,14 @@ class _PaymentSourceSelector extends StatelessWidget {
             if (v != null) onSourceChanged(v);
           },
         ),
-        if (source == 'owner' && owners.isNotEmpty) ...[
+        if (source == 'owner' && activeOwners.isNotEmpty) ...[
           const SizedBox(height: 10),
           DropdownButtonFormField<String>(
-            initialValue: selectedOwnerId ?? owners.first.id,
+            initialValue: effectiveOwnerId,
             isExpanded: true,
             decoration: const InputDecoration(labelText: 'Select Owner *'),
             items: [
-              for (final o in owners)
+              for (final o in activeOwners)
                 DropdownMenuItem(
                   value: o.id,
                   child: Text(
@@ -216,7 +220,7 @@ Future<bool> showVerifyTotpDeleteDialog(
   BuildContext context,
   WidgetRef ref, {
   required String
-      entityType, // 'owner_txn' | 'staff_txn' | 'work_txn' | 'bill_expense' | 'staff_person' | 'work'
+      entityType, // 'owner_txn' | 'staff_txn' | 'work_txn' | 'bill_expense' | 'staff_person' | 'owner_person' | 'work'
   required String entryId,
   required String entryTitle,
   required String amountText,
@@ -325,7 +329,8 @@ class _TotpDeleteDialogState extends State<_TotpDeleteDialog> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    widget.entityType == 'staff_person'
+                    (widget.entityType == 'staff_person' ||
+                            widget.entityType == 'owner_person')
                         ? '${widget.amountText} • Discontinues this profile from the active list. All historical transactions & totals remain 100% intact.'
                         : widget.entityType == 'work'
                             ? 'Contract: ${widget.amountText} • Permanently removes this work and its entries from ledgers.'
@@ -396,6 +401,7 @@ class _AddOwnerDialog extends StatefulWidget {
 class _AddOwnerDialogState extends State<_AddOwnerDialog> {
   final _nameCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
+  final _addressCtrl = TextEditingController();
   final _openingCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
   bool _openingIsPayable = false;
@@ -406,6 +412,7 @@ class _AddOwnerDialogState extends State<_AddOwnerDialog> {
   void dispose() {
     _nameCtrl.dispose();
     _phoneCtrl.dispose();
+    _addressCtrl.dispose();
     _openingCtrl.dispose();
     _notesCtrl.dispose();
     super.dispose();
@@ -436,6 +443,9 @@ class _AddOwnerDialogState extends State<_AddOwnerDialog> {
             name: name,
             phone:
                 _phoneCtrl.text.trim().isEmpty ? null : _phoneCtrl.text.trim(),
+            address: _addressCtrl.text.trim().isEmpty
+                ? null
+                : _addressCtrl.text.trim(),
             openingBalancePaisa: opening,
             notes:
                 _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
@@ -471,6 +481,16 @@ class _AddOwnerDialogState extends State<_AddOwnerDialog> {
                 controller: _phoneCtrl,
                 keyboardType: TextInputType.phone,
                 decoration: const InputDecoration(labelText: 'Phone (Optional)'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _addressCtrl,
+                maxLines: 2,
+                minLines: 1,
+                decoration: const InputDecoration(
+                  labelText: 'Owner Address (Optional)',
+                  hintText: 'House, Road, Area, City',
+                ),
               ),
               const SizedBox(height: 10),
               SegmentedButton<bool>(
@@ -514,6 +534,116 @@ class _AddOwnerDialogState extends State<_AddOwnerDialog> {
       ],
     );
   }
+}
+
+Future<bool> showEditOwnerProfileDialog(
+  BuildContext context,
+  WidgetRef ref, {
+  required OwnerLedgerSummary owner,
+}) async {
+  final nameCtrl = TextEditingController(text: owner.name);
+  final phoneCtrl = TextEditingController(text: owner.phone ?? '');
+  final addrCtrl = TextEditingController(text: owner.address ?? '');
+  final notesCtrl = TextEditingController(text: owner.notes ?? '');
+  String? err;
+  var saving = false;
+
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setState) => AlertDialog(
+        title: Text('Edit Owner Info • ${owner.name}'),
+        content: SizedBox(
+          width: 440,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (err != null) ...[
+                  _ErrorBanner(err!),
+                  const SizedBox(height: 10),
+                ],
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(labelText: 'Owner Name *'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: phoneCtrl,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(labelText: 'Phone (Optional)'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: addrCtrl,
+                  maxLines: 2,
+                  minLines: 1,
+                  decoration: const InputDecoration(labelText: 'Address (Optional)'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: notesCtrl,
+                  decoration: const InputDecoration(labelText: 'Notes'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: saving ? null : () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: saving
+                ? null
+                : () async {
+                    final name = nameCtrl.text.trim();
+                    if (name.isEmpty) {
+                      setState(() => err = 'Owner name is required.');
+                      return;
+                    }
+                    setState(() {
+                      saving = true;
+                      err = null;
+                    });
+                    try {
+                      await ref
+                          .read(unifiedRepositoryProvider)
+                          .updateOwnerProfile(
+                            ownerId: owner.id,
+                            name: name,
+                            phone: phoneCtrl.text.trim().isEmpty
+                                ? null
+                                : phoneCtrl.text.trim(),
+                            address: addrCtrl.text.trim().isEmpty
+                                ? null
+                                : addrCtrl.text.trim(),
+                            notes: notesCtrl.text.trim().isEmpty
+                                ? null
+                                : notesCtrl.text.trim(),
+                          );
+                      invalidateAllUnifiedProviders(ref.invalidate);
+                      if (ctx.mounted) Navigator.of(ctx).pop(true);
+                    } catch (e) {
+                      setState(() {
+                        saving = false;
+                        err = e.toString();
+                      });
+                    }
+                  },
+            child: Text(saving ? 'Saving...' : 'Save Changes'),
+          ),
+        ],
+      ),
+    ),
+  );
+  nameCtrl.dispose();
+  phoneCtrl.dispose();
+  addrCtrl.dispose();
+  notesCtrl.dispose();
+  return ok ?? false;
 }
 
 Future<bool> showOwnerTxnDialog(
@@ -1446,9 +1576,12 @@ class _StaffTxnDialogState extends State<_StaffTxnDialog> {
     _seedCustomSplitsFromEqual();
   }
 
+  List<OwnerLedgerSummary> get _activeOwners =>
+      widget.owners.where((o) => o.isActive).toList();
+
   void _seedCustomSplitsFromEqual() {
     final total = tryParseMoney(_amountCtrl.text).paisa;
-    final eq = computeEqualOwnerSplits(total, widget.owners);
+    final eq = computeEqualOwnerSplits(total, _activeOwners);
     for (final s in eq) {
       _splitCtrls[s.ownerId]?.text = (s.amountPaisa / 100).toStringAsFixed(2);
     }
@@ -1473,11 +1606,12 @@ class _StaffTxnDialogState extends State<_StaffTxnDialog> {
   int get _enteredPaisa => tryParseMoney(_amountCtrl.text).paisa;
 
   List<OwnerSplitAllocation> _currentOwnerSplits() {
+    final activeOwners = _activeOwners;
     if (!_customOwnerSplit) {
-      return computeEqualOwnerSplits(_enteredPaisa, widget.owners);
+      return computeEqualOwnerSplits(_enteredPaisa, activeOwners);
     }
     return [
-      for (final o in widget.owners)
+      for (final o in activeOwners)
         OwnerSplitAllocation(
           ownerId: o.id,
           ownerName: o.name,
@@ -1659,11 +1793,11 @@ class _StaffTxnDialogState extends State<_StaffTxnDialog> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    if (widget.owners.isNotEmpty)
+                    if (_activeOwners.isNotEmpty)
                       DropdownMenuItem(
                         value: 'owner',
                         child: Text(
-                          'Owner Balance(s) (${widget.owners.length} Owners)',
+                          'Owner Balance(s) (${_activeOwners.length} Active Owners)',
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -1672,7 +1806,7 @@ class _StaffTxnDialogState extends State<_StaffTxnDialog> {
                     if (v != null) setState(() => _source = v);
                   },
                 ),
-                if (_source == 'owner' && widget.owners.isNotEmpty) ...[
+                if (_source == 'owner' && _activeOwners.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   SegmentedButton<bool>(
                     segments: const [
@@ -1728,7 +1862,7 @@ class _StaffTxnDialogState extends State<_StaffTxnDialog> {
                           ],
                         ),
                         const SizedBox(height: 8),
-                        for (final o in widget.owners) ...[
+                        for (final o in _activeOwners) ...[
                           Padding(
                             padding: const EdgeInsets.only(bottom: 6),
                             child: _customOwnerSplit

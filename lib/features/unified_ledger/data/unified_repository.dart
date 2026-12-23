@@ -42,6 +42,8 @@ class UnifiedRepository {
     final rows = await _client
         .from('v_owner_ledger_summary')
         .select()
+        .isFilter('deleted_at', null)
+        .order('is_active', ascending: false)
         .order('created_at');
     return rows.map((r) => OwnerLedgerSummary.fromJson(r)).toList();
   }
@@ -60,6 +62,7 @@ class UnifiedRepository {
   Future<void> createOwner({
     required String name,
     String? phone,
+    String? address,
     int openingBalancePaisa = 0,
     String? notes,
   }) async {
@@ -70,6 +73,39 @@ class UnifiedRepository {
         'p_phone': phone,
         'p_opening_balance_paisa': openingBalancePaisa,
         'p_notes': notes,
+        'p_address': address,
+      },
+    );
+  }
+
+  Future<void> updateOwnerProfile({
+    required String ownerId,
+    required String name,
+    String? phone,
+    String? address,
+    String? notes,
+  }) async {
+    await _client.rpc(
+      'ul_update_owner_profile',
+      params: {
+        'p_owner_id': ownerId,
+        'p_name': name,
+        'p_phone': phone,
+        'p_address': address,
+        'p_notes': notes,
+      },
+    );
+  }
+
+  Future<void> setOwnerActive({
+    required String ownerId,
+    required bool isActive,
+  }) async {
+    await _client.rpc(
+      'ul_set_owner_active',
+      params: {
+        'p_owner_id': ownerId,
+        'p_is_active': isActive,
       },
     );
   }

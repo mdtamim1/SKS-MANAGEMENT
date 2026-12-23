@@ -1,5 +1,5 @@
 begin;
-select extensions.plan(26);
+select extensions.plan(30);
 
 do $$
 declare
@@ -88,8 +88,8 @@ declare
   v_mgr public.ledger_staff;
   v_work public.ledger_works;
 begin
-  v_owner_a := public.ul_create_owner('Test Owner A', '01700000000', 0, 'Founder A');
-  v_owner_b := public.ul_create_owner('Test Owner B', '01700000009', 0, 'Founder B');
+  v_owner_a := public.ul_create_owner('Test Owner A', '01700000000', 0, 'Founder A', 'Gulshan-1, Dhaka');
+  v_owner_b := public.ul_create_owner('Test Owner B', '01700000009', 0, 'Founder B', 'Uttara, Dhaka');
   perform public.ul_add_owner_txn(gen_random_uuid(), v_owner_a.id, 'deposit', 1000000, app.today_dhaka(), 'Capital A', null, 'owner_balance');
   perform public.ul_add_owner_txn(gen_random_uuid(), v_owner_b.id, 'deposit', 600000, app.today_dhaka(), 'Capital B', null, 'owner_balance');
 
@@ -386,6 +386,62 @@ select extensions.is(
   (select count(*)::integer from public.ledger_works where title = 'Gulshan Setup v2'),
   0,
   'TOTP-authorized delete removes work cleanly'
+);
+
+-- ERP v4 Checks: Owner Address, Profile Update, Direct Delete Block, Deactivate & TOTP Soft-Delete (Zero txn impact)
+select extensions.is(
+  (select address from public.v_owner_ledger_summary where name = 'Test Owner A' limit 1),
+  'Gulshan-1, Dhaka',
+  'Owner address stored and exposed via v_owner_ledger_summary'
+);
+select extensions.throws_ok(
+  $$delete from public.ledger_owners where name = 'Test Owner B'$$,
+  '42501',
+  null,
+  'Direct SQL DELETE on ledger_owners blocked from authenticated role'
+);
+
+do $$
+declare
+  v_ob_id uuid;
+  v_cash_before bigint;
+  v_ob_txns_before integer;
+begin
+  select id into v_ob_id from public.ledger_owners where name = 'Test Owner B' limit 1;
+  select company_cash_balance_paisa into v_cash_before from public.v_company_box_dashboard;
+  select count(*)::integer into v_ob_txns_before from public.ledger_owner_txns where owner_id = v_ob_id;
+
+  perform public.ul_update_owner_profile(v_ob_id, 'Test Owner B Updated', '01799999999', 'Banani, Dhaka', 'Partner B');
+  if (select address from public.v_owner_ledger_summary where id = v_ob_id) <> 'Banani, Dhaka' then
+    raise exception 'Expected updated Owner B address = Banani, Dhaka';
+  end if;
+
+  perform public.ul_set_owner_active(v_ob_id, false);
+  if (select is_active from public.ledger_owners where id = v_ob_id) then
+    raise exception 'Expected Owner B to be deactivated';
+  end if;
+
+  perform public.ul_delete_ledger_entry('owner_person', v_ob_id);
+  if (select deleted_at is null or is_active from public.ledger_owners where id = v_ob_id) then
+    raise exception 'Expected soft-deleted Owner B to have is_active=false and deleted_at set';
+  end if;
+  if (select company_cash_balance_paisa from public.v_company_box_dashboard) <> v_cash_before then
+    raise exception 'Owner soft-delete must NOT change Company Cash Box balance';
+  end if;
+  if (select count(*)::integer from public.ledger_owner_txns where owner_id = v_ob_id) <> v_ob_txns_before then
+    raise exception 'Owner soft-delete must retain all historical owner transactions';
+  end if;
+end $$;
+
+select extensions.is(
+  (select count(*)::integer from public.v_owner_ledger_summary where name = 'Test Owner B Updated' and deleted_at is null),
+  0,
+  'Soft-deleted owner excluded when filtering active deleted_at is null directory'
+);
+select extensions.is(
+  (select count(*)::integer from public.ledger_owner_txns where owner_id = (select id from public.ledger_owners where name = 'Test Owner B Updated' limit 1)),
+  5,
+  'Soft-deleted owner retains all 5 historical txns (capital + 2 salary splits + box draw + paid bill)'
 );
 
 select * from extensions.finish();

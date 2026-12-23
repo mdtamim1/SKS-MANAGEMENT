@@ -73,6 +73,8 @@ const _sampleOwners = [
   OwnerLedgerSummary(
     id: 'o-1',
     name: 'Tamim',
+    phone: '01754468484',
+    address: 'Banani, Dhaka',
     openingBalancePaisa: 0,
     isActive: true,
     totalDepositedPaisa: 2000000,
@@ -401,11 +403,28 @@ void main() {
       expect(find.text('INCOME & EXPENSE ANALYTICS (YEARLY (12 MONTHS))'),
           findsOneWidget);
 
-      // #3, #4, #2, #8 on Owner tab
+      // #3, #4, #2, #8 on Owner tab + Owner Floating Profile Dropdown + Owner Address + TOTP Delete
       await tester.tap(find.text('Owner'));
       await tester.pumpAndSettle();
       expect(find.text('OVERALL OWNERS BALANCE (2)'), findsOneWidget);
       expect(find.text('Transfer'), findsOneWidget);
+
+      await tester.tap(find.text('Tamim').first);
+      await tester.pumpAndSettle();
+      expect(find.text('OWNER PROFILE DETAILS'), findsOneWidget);
+      expect(find.text('Banani, Dhaka'), findsOneWidget);
+      expect(find.textContaining('Banani, Dhaka'), findsNWidgets(2));
+      await tester.tap(find.text('Delete (2FA)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Google Authenticator Required'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Add Owner'));
+      await tester.pumpAndSettle();
+      expect(find.text('Owner Address (Optional)'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
 
       // Tapping Transfer opens Owner-to-Owner Transfer dialog
       await tester.tap(find.text('Transfer'));

@@ -16,20 +16,29 @@ class OwnersView extends ConsumerStatefulWidget {
 
 class _OwnersViewState extends ConsumerState<OwnersView> {
   String? _selectedOwnerId;
+  String? _expandedOwnerId;
+  String _statusFilter = 'all'; // 'all' | 'active' | 'inactive'
 
   @override
   Widget build(BuildContext context) {
     final p = SksPalette.of(context);
     final ownersAsync = ref.watch(ownerSummariesProvider);
     final owners = ownersAsync.asData?.value ?? const <OwnerLedgerSummary>[];
+    final activeOwners = owners.where((o) => o.isActive).toList();
+    final filtered = owners.where((o) {
+      if (_statusFilter == 'active') return o.isActive;
+      if (_statusFilter == 'inactive') return !o.isActive;
+      return true;
+    }).toList();
+
     final totalBalance =
         owners.fold<int>(0, (s, o) => s + o.currentBalancePaisa);
 
-    final selected = owners.isEmpty
+    final selected = filtered.isEmpty
         ? null
-        : owners.firstWhere(
+        : filtered.firstWhere(
             (o) => o.id == _selectedOwnerId,
-            orElse: () => owners.first,
+            orElse: () => filtered.first,
           );
 
     return Column(
@@ -80,10 +89,34 @@ class _OwnersViewState extends ConsumerState<OwnersView> {
                   ],
                 ),
               ),
-              FilledButton.icon(
-                onPressed: () => showAddOwnerDialog(context, ref),
-                icon: const Icon(Icons.add, size: 17),
-                label: const Text('Add Owner'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  DropdownButton<String>(
+                    value: _statusFilter,
+                    items: const [
+                      DropdownMenuItem(value: 'all', child: Text('All Status')),
+                      DropdownMenuItem(
+                        value: 'active',
+                        child: Text('Active Only'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'inactive',
+                        child: Text('Deactivated'),
+                      ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _statusFilter = v);
+                    },
+                  ),
+                  FilledButton.icon(
+                    onPressed: () => showAddOwnerDialog(context, ref),
+                    icon: const Icon(Icons.add, size: 17),
+                    label: const Text('Add Owner'),
+                  ),
+                ],
               ),
             ],
           ),
@@ -91,7 +124,7 @@ class _OwnersViewState extends ConsumerState<OwnersView> {
         const Divider(height: 1),
         if (ownersAsync.isLoading) const LinearProgressIndicator(),
         Expanded(
-          child: owners.isEmpty && !ownersAsync.isLoading
+          child: filtered.isEmpty && !ownersAsync.isLoading
               ? Center(
                   child: Card(
                     child: Padding(
@@ -102,24 +135,30 @@ class _OwnersViewState extends ConsumerState<OwnersView> {
                           Icon(Icons.account_balance_outlined,
                               size: 40, color: p.brass),
                           const SizedBox(height: 10),
-                          const Text(
-                            'No Owners Added Yet',
-                            style: TextStyle(
+                          Text(
+                            owners.isEmpty
+                                ? 'No Owners Added Yet'
+                                : 'No Matching Owners',
+                            style: const TextStyle(
                               fontWeight: FontWeight.w700,
                               fontSize: 16,
                             ),
                           ),
                           const SizedBox(height: 4),
-                          const Text(
-                            'Tap "Add Owner" to add an owner ledger and track their balance.',
+                          Text(
+                            owners.isEmpty
+                                ? 'Tap "Add Owner" to add an owner ledger and track their balance.'
+                                : 'Adjust the status filter to view all owner profiles.',
                             textAlign: TextAlign.center,
                           ),
-                          const SizedBox(height: 14),
-                          FilledButton.icon(
-                            onPressed: () => showAddOwnerDialog(context, ref),
-                            icon: const Icon(Icons.add, size: 17),
-                            label: const Text('Add First Owner'),
-                          ),
+                          if (owners.isEmpty) ...[
+                            const SizedBox(height: 14),
+                            FilledButton.icon(
+                              onPressed: () => showAddOwnerDialog(context, ref),
+                              icon: const Icon(Icons.add, size: 17),
+                              label: const Text('Add First Owner'),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -128,23 +167,53 @@ class _OwnersViewState extends ConsumerState<OwnersView> {
               : LayoutBuilder(
                   builder: (context, c) {
                     final isDesktop = c.maxWidth >= 900;
+                    void openMobileKhata(OwnerLedgerSummary owner) {
+                      showModalBottomSheet<void>(
+                        context: context,
+                        isScrollControlled: true,
+                        builder: (_) => DraggableScrollableSheet(
+                          initialChildSize: 0.85,
+                          minChildSize: 0.5,
+                          maxChildSize: 0.95,
+                          expand: false,
+                          builder: (_, ctrl) => _OwnerKhataPanel(
+                            owner: owner,
+                            allOwners: activeOwners,
+                            scrollController: ctrl,
+                          ),
+                        ),
+                      );
+                    }
+
+                    final listView = ListView.separated(
+                      padding: EdgeInsets.all(isDesktop ? 16 : 14),
+                      itemCount: filtered.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (_, idx) {
+                        final owner = filtered[idx];
+                        final isExpanded = _expandedOwnerId == owner.id;
+                        return _OwnerCardWithDropdown(
+                          owner: owner,
+                          selected: isDesktop && owner.id == selected?.id,
+                          expanded: isExpanded,
+                          isDesktop: isDesktop,
+                          onTap: () => setState(() {
+                            _selectedOwnerId = owner.id;
+                            _expandedOwnerId = isExpanded ? null : owner.id;
+                          }),
+                          onCloseDropdown: () =>
+                              setState(() => _expandedOwnerId = null),
+                          onOpenMobileKhata: isDesktop
+                              ? null
+                              : () => openMobileKhata(owner),
+                        );
+                      },
+                    );
+
                     if (isDesktop) {
                       return Row(
                         children: [
-                          Expanded(
-                            child: ListView.separated(
-                              padding: const EdgeInsets.all(16),
-                              itemCount: owners.length,
-                              separatorBuilder: (_, _) =>
-                                  const SizedBox(height: 10),
-                              itemBuilder: (_, idx) => _OwnerCard(
-                                owner: owners[idx],
-                                selected: owners[idx].id == selected?.id,
-                                onTap: () => setState(
-                                    () => _selectedOwnerId = owners[idx].id),
-                              ),
-                            ),
-                          ),
+                          Expanded(child: listView),
                           if (selected != null)
                             Container(
                               width: 450,
@@ -156,41 +225,101 @@ class _OwnersViewState extends ConsumerState<OwnersView> {
                               ),
                               child: _OwnerKhataPanel(
                                 owner: selected,
-                                allOwners: owners,
+                                allOwners: activeOwners,
                               ),
                             ),
                         ],
                       );
                     }
 
-                    return ListView.separated(
-                      padding: const EdgeInsets.all(14),
-                      itemCount: owners.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 10),
-                      itemBuilder: (_, idx) => _OwnerCard(
-                        owner: owners[idx],
-                        selected: false,
-                        onTap: () {
-                          showModalBottomSheet<void>(
-                            context: context,
-                            isScrollControlled: true,
-                            builder: (_) => DraggableScrollableSheet(
-                              initialChildSize: 0.85,
-                              minChildSize: 0.5,
-                              maxChildSize: 0.95,
-                              expand: false,
-                              builder: (_, ctrl) => _OwnerKhataPanel(
-                                owner: owners[idx],
-                                allOwners: owners,
-                                scrollController: ctrl,
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    );
+                    return listView;
                   },
                 ),
+        ),
+      ],
+    );
+  }
+}
+
+Future<void> _confirmToggleOwnerActive(
+  BuildContext context,
+  WidgetRef ref,
+  OwnerLedgerSummary owner,
+) async {
+  final nextActive = !owner.isActive;
+  final verb = nextActive ? 'Reactivate' : 'Deactivate';
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text('$verb ${owner.name}?'),
+      content: Text(
+        nextActive
+            ? 'Reactivating ${owner.name} restores them to active owner salary splits and transfer options. Historical transactions stay intact.'
+            : 'Deactivating ${owner.name} pauses their inclusion in automatic equal salary splits. All historical transactions, balances & audits remain 100% unchanged.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: Text(verb),
+        ),
+      ],
+    ),
+  );
+  if (confirmed == true) {
+    await ref.read(unifiedRepositoryProvider).setOwnerActive(
+          ownerId: owner.id,
+          isActive: nextActive,
+        );
+    invalidateAllUnifiedProviders(ref.invalidate);
+  }
+}
+
+class _OwnerCardWithDropdown extends ConsumerWidget {
+  const _OwnerCardWithDropdown({
+    required this.owner,
+    required this.selected,
+    required this.expanded,
+    required this.isDesktop,
+    required this.onTap,
+    required this.onCloseDropdown,
+    this.onOpenMobileKhata,
+  });
+
+  final OwnerLedgerSummary owner;
+  final bool selected;
+  final bool expanded;
+  final bool isDesktop;
+  final VoidCallback onTap;
+  final VoidCallback onCloseDropdown;
+  final VoidCallback? onOpenMobileKhata;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _OwnerCard(
+          owner: owner,
+          selected: selected,
+          expanded: expanded,
+          onTap: onTap,
+        ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: expanded
+              ? _FloatingOwnerDropdown(
+                  owner: owner,
+                  isDesktop: isDesktop,
+                  onClose: onCloseDropdown,
+                  onOpenKhata: onOpenMobileKhata,
+                )
+              : const SizedBox.shrink(),
         ),
       ],
     );
@@ -201,11 +330,13 @@ class _OwnerCard extends StatelessWidget {
   const _OwnerCard({
     required this.owner,
     required this.selected,
+    required this.expanded,
     required this.onTap,
   });
 
   final OwnerLedgerSummary owner;
   final bool selected;
+  final bool expanded;
   final VoidCallback onTap;
 
   @override
@@ -216,8 +347,8 @@ class _OwnerCard extends StatelessWidget {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(SksSpacing.radiusMd),
         side: BorderSide(
-          color: selected ? p.brass : p.border,
-          width: selected ? 1.8 : 1.0,
+          color: (selected || expanded) ? p.brass : p.border,
+          width: (selected || expanded) ? 1.8 : 1.0,
         ),
       ),
       child: InkWell(
@@ -228,7 +359,9 @@ class _OwnerCard extends StatelessWidget {
           child: Row(
             children: [
               CircleAvatar(
-                backgroundColor: p.isDark ? p.surfaceAlt : SksColors.inkNavy,
+                backgroundColor: !owner.isActive
+                    ? p.textMuted
+                    : (p.isDark ? p.surfaceAlt : SksColors.inkNavy),
                 foregroundColor: const Color(0xFFFFFFFF),
                 child: Text(owner.name.characters.first.toUpperCase()),
               ),
@@ -237,12 +370,47 @@ class _OwnerCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      owner.name,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 15,
-                      ),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            owner.name,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 15,
+                              color: owner.isActive
+                                  ? p.textPrimary
+                                  : p.textSecondary,
+                            ),
+                          ),
+                        ),
+                        if (!owner.isActive) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: p.warningBg,
+                              borderRadius:
+                                  BorderRadius.circular(SksSpacing.radiusSm),
+                              border: Border.all(
+                                color: p.warning.withValues(alpha: 0.4),
+                              ),
+                            ),
+                            child: Text(
+                              'DEACTIVATED',
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                                color: p.warning,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                     if (owner.phone != null)
                       Text(owner.phone!,
@@ -271,19 +439,267 @@ class _OwnerCard extends StatelessWidget {
                       color: p.textMuted,
                     ),
                   ),
-                  Text(
-                    owner.currentBalance.format(showPlusSign: true),
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: pos ? p.positive : p.negative,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        owner.currentBalance.format(showPlusSign: true),
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: pos ? p.positive : p.negative,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        expanded
+                            ? Icons.keyboard_arrow_up
+                            : Icons.keyboard_arrow_down,
+                        size: 18,
+                        color: p.textMuted,
+                      ),
+                    ],
                   ),
                 ],
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FloatingOwnerDropdown extends ConsumerWidget {
+  const _FloatingOwnerDropdown({
+    required this.owner,
+    required this.isDesktop,
+    required this.onClose,
+    this.onOpenKhata,
+  });
+
+  final OwnerLedgerSummary owner;
+  final bool isDesktop;
+  final VoidCallback onClose;
+  final VoidCallback? onOpenKhata;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = SksPalette.of(context);
+    final pos = owner.currentBalancePaisa >= 0;
+    final statusColor = owner.isActive ? p.positive : p.warning;
+
+    return Container(
+      margin: const EdgeInsets.only(top: 6, left: 6, right: 6, bottom: 4),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(SksSpacing.radiusMd),
+        border: Border.all(color: p.brass.withValues(alpha: 0.75), width: 1.4),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF000000)
+                .withValues(alpha: p.isDark ? 0.45 : 0.14),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.account_balance_outlined, size: 16, color: p.brass),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'OWNER PROFILE DETAILS',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.6,
+                      color: p.brass,
+                    ),
+                  ),
+                ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: owner.isActive ? p.positiveBg : p.warningBg,
+                    borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
+                    border: Border.all(
+                      color: statusColor.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Text(
+                    owner.isActive ? 'ACTIVE' : 'DEACTIVATED',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: statusColor,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                IconButton(
+                  tooltip: 'Close details',
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                  icon: const Icon(Icons.close, size: 18),
+                  onPressed: onClose,
+                ),
+              ],
+            ),
+            const Divider(height: 16),
+            LayoutBuilder(
+              builder: (ctx, c) {
+                final itemW = c.maxWidth >= 620
+                    ? (c.maxWidth - 24) / 3
+                    : (c.maxWidth >= 380 ? (c.maxWidth - 12) / 2 : c.maxWidth);
+                final fields = <(String, String, Color?)>[
+                  ('Owner Name', owner.name, null),
+                  ('Phone Number', owner.phone ?? '—', null),
+                  ('Address', owner.address ?? '—', null),
+                  (
+                    'Opening Prev Balance',
+                    Money(owner.openingBalancePaisa).format(showPlusSign: true),
+                    null,
+                  ),
+                  ('Total Deposited', owner.deposited.format(), p.positive),
+                  ('Spend / Owner Draw', owner.withdrawn.format(), p.warning),
+                  (
+                    'Company Box Withdrawals',
+                    owner.companyWithdrawn.format(),
+                    null,
+                  ),
+                  (
+                    'Transfers In',
+                    Money(owner.totalTransferInPaisa).format(),
+                    p.positive,
+                  ),
+                  (
+                    'Transfers Out',
+                    Money(owner.totalTransferOutPaisa).format(),
+                    null,
+                  ),
+                  (
+                    'Previous Net',
+                    owner.previousNet.format(showPlusSign: true),
+                    null,
+                  ),
+                  (
+                    'Current Balance',
+                    owner.currentBalance.format(showPlusSign: true),
+                    pos ? p.positive : p.negative,
+                  ),
+                  ('Notes', owner.notes ?? '—', null),
+                ];
+
+                return Wrap(
+                  spacing: 12,
+                  runSpacing: 10,
+                  children: [
+                    for (final f in fields)
+                      SizedBox(
+                        width: itemW,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            color: p.surfaceAlt,
+                            borderRadius:
+                                BorderRadius.circular(SksSpacing.radiusSm),
+                            border: Border.all(color: p.border),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                f.$1,
+                                style: TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: p.textMuted,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                f.$2,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: f.$3 ?? p.textPrimary,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (!isDesktop && onOpenKhata != null)
+                  FilledButton.icon(
+                    onPressed: onOpenKhata,
+                    icon: const Icon(Icons.receipt_long_outlined, size: 15),
+                    label: const Text('Transactions & Khata'),
+                  ),
+                OutlinedButton.icon(
+                  onPressed: () => showEditOwnerProfileDialog(
+                    context,
+                    ref,
+                    owner: owner,
+                  ),
+                  icon: const Icon(Icons.edit_outlined, size: 15),
+                  label: const Text('Edit Info'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () =>
+                      _confirmToggleOwnerActive(context, ref, owner),
+                  icon: Icon(
+                    owner.isActive
+                        ? Icons.pause_circle_outline
+                        : Icons.play_circle_outline,
+                    size: 15,
+                  ),
+                  label: Text(owner.isActive ? 'Deactivate' : 'Reactivate'),
+                ),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: p.negative,
+                    side: BorderSide(color: p.negative.withValues(alpha: 0.5)),
+                  ),
+                  onPressed: () => showVerifyTotpDeleteDialog(
+                    context,
+                    ref,
+                    entityType: 'owner_person',
+                    entryId: owner.id,
+                    entryTitle: '${owner.name} (Owner)',
+                    amountText:
+                        'Balance: ${owner.currentBalance.format(showPlusSign: true)} • Deposited: ${owner.deposited.format()}',
+                  ),
+                  icon: const Icon(Icons.delete_outline, size: 15),
+                  label: const Text('Delete (2FA)'),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );
@@ -323,9 +739,14 @@ class _OwnerKhataPanel extends ConsumerWidget {
                           fontWeight: FontWeight.w700,
                         ),
                   ),
-                  if (owner.phone != null)
-                    Text(owner.phone!,
-                        style: Theme.of(context).textTheme.bodySmall),
+                  if (owner.phone != null || owner.address != null)
+                    Text(
+                      [
+                        if (owner.phone != null) owner.phone!,
+                        if (owner.address != null) owner.address!,
+                      ].join(' • '),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
                 ],
               ),
             ),
@@ -390,6 +811,42 @@ class _OwnerKhataPanel extends ConsumerWidget {
               ),
               icon: const Icon(Icons.history_outlined, size: 16),
               label: const Text('+ Previous Due'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => showEditOwnerProfileDialog(
+                context,
+                ref,
+                owner: owner,
+              ),
+              icon: const Icon(Icons.edit_outlined, size: 16),
+              label: const Text('Edit Info'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => _confirmToggleOwnerActive(context, ref, owner),
+              icon: Icon(
+                owner.isActive
+                    ? Icons.pause_circle_outline
+                    : Icons.play_circle_outline,
+                size: 16,
+              ),
+              label: Text(owner.isActive ? 'Deactivate' : 'Reactivate'),
+            ),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: p.negative,
+                side: BorderSide(color: p.negative.withValues(alpha: 0.5)),
+              ),
+              onPressed: () => showVerifyTotpDeleteDialog(
+                context,
+                ref,
+                entityType: 'owner_person',
+                entryId: owner.id,
+                entryTitle: '${owner.name} (Owner)',
+                amountText:
+                    'Balance: ${owner.currentBalance.format(showPlusSign: true)} • Deposited: ${owner.deposited.format()}',
+              ),
+              icon: const Icon(Icons.delete_outline, size: 16),
+              label: const Text('Delete'),
             ),
           ],
         ),

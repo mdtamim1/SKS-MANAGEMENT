@@ -193,15 +193,19 @@ class OwnerLedgerSummary {
     this.totalTransferInPaisa = 0,
     this.totalTransferOutPaisa = 0,
     this.phone,
+    this.address,
     this.notes,
+    this.deletedAt,
   });
 
   final String id;
   final String name;
   final String? phone;
+  final String? address;
   final String? notes;
   final int openingBalancePaisa;
   final bool isActive;
+  final String? deletedAt;
   final int totalDepositedPaisa;
   final int totalWithdrawnPaisa;
   final int previousNetPaisa;
@@ -210,6 +214,7 @@ class OwnerLedgerSummary {
   final int totalTransferInPaisa;
   final int totalTransferOutPaisa;
 
+  bool get isDeleted => deletedAt != null;
   Money get currentBalance => Money(currentBalancePaisa);
   Money get deposited => Money(totalDepositedPaisa);
   Money get withdrawn => Money(totalWithdrawnPaisa);
@@ -221,9 +226,11 @@ class OwnerLedgerSummary {
         id: j['id'] as String,
         name: j['name'] as String,
         phone: j['phone'] as String?,
+        address: j['address'] as String?,
         notes: j['notes'] as String?,
         openingBalancePaisa: (j['opening_balance_paisa'] as num).toInt(),
         isActive: j['is_active'] as bool,
+        deletedAt: j['deleted_at'] as String?,
         totalDepositedPaisa: (j['total_deposited_paisa'] as num).toInt(),
         totalWithdrawnPaisa: (j['total_withdrawn_paisa'] as num).toInt(),
         previousNetPaisa: (j['previous_net_paisa'] as num).toInt(),
