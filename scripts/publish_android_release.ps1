@@ -1,40 +1,68 @@
 ﻿<#
 .SYNOPSIS
-  Builds a signed Android Release APK, computes SHA-256, and publishes an
-  in-app update release to GitHub Releases CDN + Supabase `public.app_releases`.
+  Locally builds signed Split-ABI Android Release APKs, uploads assets to
+  GitHub Releases CDN, and registers per-ABI rows in Supabase `app_releases`.
 #>
 param(
   [Parameter(Mandatory = $true)][string]$VersionName,
   [Parameter(Mandatory = $true)][int]$VersionCode,
   [string]$ReleaseNotes = "New update available.",
-  [switch]$Mandatory
+  [switch]$OptionalUpdate
 )
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 Set-Location $RepoRoot
+$IsMandatory = -not $OptionalUpdate.IsPresent
 
-Write-Host "1/4 Building signed Release APK v$VersionName+$VersionCode..." -ForegroundColor Cyan
-flutter build apk --release -t lib/main_mobile.dart --build-name=$VersionName --build-number=$VersionCode
+Write-Host "1/4 Building signed Split-ABI Release APKs v$VersionName+$VersionCode..." -ForegroundColor Cyan
+flutter build apk --release --split-per-abi -t lib/main_mobile.dart --build-name=$VersionName --build-number=$VersionCode
 if ($LASTEXITCODE -ne 0) { throw "APK build failed." }
 
-$ApkPath = Join-Path $RepoRoot "build\app\outputs\flutter-apk\app-release.apk"
-$Sha256 = (Get-FileHash -Path $ApkPath -Algorithm SHA256).Hash.ToLower()
-$SizeBytes = (Get-Item $ApkPath).Length
-$Tag = "v$VersionName"
-$ApkUrl = "https://github.com/mdtamim1/SKS-MANAGEMENT/releases/download/$Tag/app-release.apk"
+$Abis = @("arm64-v8a", "armeabi-v7a", "x86_64")
+$ApkDir = Join-Path $RepoRoot "build\app\outputs\flutter-apk"
+$DistDir = Join-Path $RepoRoot "build\release_dist_v$VersionCode"
+New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
 
-Write-Host "2/4 Built APK: $SizeBytes bytes | SHA256: $Sha256" -ForegroundColor Green
+$ReleaseAssets = @()
+$Records = @()
+$Tag = "v$VersionName"
+
+foreach ($abi in $Abis) {
+  $src = Join-Path $ApkDir "app-$abi-release.apk"
+  if (-not (Test-Path $src)) { throw "Missing split APK: $src" }
+  $assetName = "sks-management-$Tag-$abi.apk"
+  $dst = Join-Path $DistDir $assetName
+  Copy-Item -Force $src $dst
+  $sha = (Get-FileHash -Path $dst -Algorithm SHA256).Hash.ToLower()
+  $size = (Get-Item $dst).Length
+  $url = "https://github.com/mdtamim1/SKS-MANAGEMENT/releases/download/$Tag/$assetName"
+  $ReleaseAssets += $dst
+  $Records += @{
+    platform        = "android"
+    abi             = $abi
+    version_code    = $VersionCode
+    version_name    = $VersionName
+    apk_url         = $url
+    sha256          = $sha
+    file_size_bytes = $size
+    release_notes   = $ReleaseNotes
+    is_mandatory    = $IsMandatory
+    is_active       = $true
+  }
+}
+
+Write-Host "2/4 Built 3 split APKs cleanly." -ForegroundColor Green
 
 if (Get-Command gh -ErrorAction SilentlyContinue) {
-  Write-Host "3/4 Uploading APK to GitHub Release $Tag..." -ForegroundColor Cyan
-  gh release create $Tag $ApkPath --title "SKS MANAGEMENT $Tag" --notes $ReleaseNotes
+  Write-Host "3/4 Uploading APKs to GitHub Release $Tag..." -ForegroundColor Cyan
+  gh release create $Tag @ReleaseAssets --title "SKS MANAGEMENT $Tag" --notes $ReleaseNotes
   if ($LASTEXITCODE -ne 0) {
-    gh release upload $Tag $ApkPath --clobber
+    gh release upload $Tag @ReleaseAssets --clobber
     if ($LASTEXITCODE -ne 0) { throw "GitHub Release upload failed." }
   }
 } else {
-  Write-Host "3/4 GitHub CLI ('gh') not found — upload $ApkPath manually to GitHub Release $Tag ($ApkUrl)" -ForegroundColor Yellow
+  Write-Host "3/4 GitHub CLI ('gh') not found — upload files in $DistDir to GitHub Release $Tag" -ForegroundColor Yellow
 }
 
 $ServiceKey = $env:SUPABASE_SERVICE_ROLE_KEY
@@ -48,28 +76,18 @@ if ([string]::IsNullOrWhiteSpace($ServiceKey) -and (Get-Command supabase -ErrorA
   } catch { }
 }
 if ([string]::IsNullOrWhiteSpace($ServiceKey)) {
-  Write-Host "4/4 SUPABASE_SERVICE_ROLE_KEY not set in env. Run SQL via Supabase RPC ul_publish_app_release:" -ForegroundColor Yellow
-  Write-Host "    VersionName: $VersionName | VersionCode: $VersionCode | URL: $ApkUrl | SHA256: $Sha256 | Size: $SizeBytes"
+  Write-Host "4/4 SUPABASE_SERVICE_ROLE_KEY not found. Register split APKs via Supabase app_releases." -ForegroundColor Yellow
 } else {
-  $Body = @{
-    platform        = "android"
-    version_code    = $VersionCode
-    version_name    = $VersionName
-    apk_url         = $ApkUrl
-    sha256          = $Sha256
-    file_size_bytes = $SizeBytes
-    release_notes   = $ReleaseNotes
-    is_mandatory    = [bool]$Mandatory
-    is_active       = $true
-  } | ConvertTo-Json
-  Invoke-RestMethod -Uri "https://pbltpitciznkiyzlxxll.supabase.co/rest/v1/app_releases?on_conflict=platform,version_code" `
-    -Method Post `
-    -Headers @{
-      apikey        = $ServiceKey
-      Authorization = "Bearer $ServiceKey"
-      Prefer        = "resolution=merge-duplicates"
-    } `
-    -ContentType "application/json" `
-    -Body $Body | Out-Null
-  Write-Host "4/4 Registered $Tag in Supabase app_releases!" -ForegroundColor Green
+  foreach ($rec in $Records) {
+    Invoke-RestMethod -Uri "https://pbltpitciznkiyzlxxll.supabase.co/rest/v1/app_releases?on_conflict=platform,abi,version_code" `
+      -Method Post `
+      -Headers @{
+        apikey        = $ServiceKey
+        Authorization = "Bearer $ServiceKey"
+        Prefer        = "resolution=merge-duplicates"
+      } `
+      -ContentType "application/json" `
+      -Body ($rec | ConvertTo-Json) | Out-Null
+  }
+  Write-Host "4/4 Registered $Tag ($($Records.Count) ABIs, mandatory=$IsMandatory) in Supabase app_releases!" -ForegroundColor Green
 }

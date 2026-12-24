@@ -2,25 +2,38 @@ name: Publish Android App Update
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches:
+      - main
+    paths:
+      - 'lib/**'
+      - 'android/**'
+      - 'assets/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - '.github/workflows/android-release.yml'
+      - '.github/scripts/ci_generate_and_publish.py'
+  tags:
+    - 'v*'
   workflow_dispatch:
     inputs:
       version_name:
-        description: 'Release version name (e.g. 1.0.1)'
-        required: true
-      version_code:
-        description: 'Android build versionCode integer (must be > previous)'
-        required: true
-      release_notes:
-        description: 'User-facing release notes shown inside the Android updater'
+        description: 'Optional override version name (leave blank to auto-bump)'
         required: false
-        default: 'Performance improvements and bug fixes.'
+      version_code:
+        description: 'Optional override versionCode integer (leave blank to auto-increment)'
+        required: false
+      release_notes:
+        description: 'User-facing release notes (defaults to latest commit summary)'
+        required: false
       is_mandatory:
-        description: 'Require users to update before continuing'
+        description: 'Lock app until updated (mandatory update gate)'
         type: boolean
         required: false
-        default: false
+        default: true
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
 
 jobs:
   build-and-publish:
@@ -30,93 +43,120 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check Android release secrets
+        id: secrets_check
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEY_PROPS: ${{ secrets.ANDROID_KEY_PROPERTIES }}
+          SB_URL: ${{ secrets.SUPABASE_URL }}
+          SB_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEY_PROPS" ] || [ -z "$SB_URL" ] || [ -z "$SB_KEY" ]; then
+            echo "::warning::Automated APK release skipped until GitHub Secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEY_PROPERTIES, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY) are added."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/setup-java@v4
+        if: steps.secrets_check.outputs.ready == 'true'
         with:
           distribution: 'temurin'
           java-version: '17'
 
       - uses: subosito/flutter-action@v2
+        if: steps.secrets_check.outputs.ready == 'true'
         with:
           channel: 'stable'
           cache: true
 
-      - name: Decode release keystore if provided
+      - name: Install bsdiff delta generator
+        if: steps.secrets_check.outputs.ready == 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bsdiff
+
+      - name: Decode release signing keystore
+        if: steps.secrets_check.outputs.ready == 'true'
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEY_PROPERTIES: ${{ secrets.ANDROID_KEY_PROPERTIES }}
         run: |
-          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEY_PROPERTIES" ]; then
-            echo "::error::Missing ANDROID_KEYSTORE_BASE64 or ANDROID_KEY_PROPERTIES secrets; aborting so APK signature always matches."
-            exit 1
-          fi
           mkdir -p android/keystore
           echo "$KEYSTORE_B64" | base64 --decode > android/keystore/sks-release.jks
           printf "%s\n" "$KEY_PROPERTIES" > android/key.properties
 
-      - name: Resolve version metadata
+      - name: Resolve auto-increment version metadata
         id: meta
+        if: steps.secrets_check.outputs.ready == 'true'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
+          PUBSPEC_CODE="$(grep '^version:' pubspec.yaml | sed -E 's/.*\+([0-9]+).*/\1/')"
+          DB_CODE="$(curl -fsSL \
+            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
+            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+            "${SUPABASE_URL}/rest/v1/app_releases?platform=eq.android&select=version_code&order=version_code.desc&limit=1" \
+            | jq -r '.[0].version_code // 0')"
+          BASE_CODE=$(( DB_CODE > PUBSPEC_CODE ? DB_CODE : PUBSPEC_CODE ))
+          NEXT_CODE=$(( BASE_CODE + 1 ))
+
+          COMMIT_MSG="$(git log -1 --pretty=%s)"
+
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            V_NAME="${{ inputs.version_name }}"
             V_CODE="${{ inputs.version_code }}"
+            [ -z "$V_CODE" ] && V_CODE="$NEXT_CODE"
+            V_NAME="${{ inputs.version_name }}"
+            [ -z "$V_NAME" ] && V_NAME="1.0.${V_CODE}"
             NOTES="${{ inputs.release_notes }}"
+            [ -z "$NOTES" ] && NOTES="$COMMIT_MSG"
             MANDATORY="${{ inputs.is_mandatory }}"
-          else
+            [ -z "$MANDATORY" ] && MANDATORY="true"
+          elif [ "${{ github.event_name }}" = "push" ] && [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             TAG="${GITHUB_REF_NAME#v}"
             V_NAME="${TAG%%+*}"
             if [[ "$TAG" == *"+"* ]]; then
               V_CODE="${TAG#*+}"
             else
-              V_CODE="$(grep '^version:' pubspec.yaml | sed -E 's/.*\+([0-9]+).*/\1/')"
+              V_CODE="$NEXT_CODE"
             fi
-            NOTES="Release v${V_NAME}"
-            MANDATORY="false"
+            NOTES="$COMMIT_MSG"
+            MANDATORY="true"
+          else
+            V_CODE="$NEXT_CODE"
+            V_NAME="1.0.${V_CODE}"
+            NOTES="$COMMIT_MSG"
+            MANDATORY="true"
           fi
-          echo "version_name=$V_NAME" >> "$GITHUB_OUTPUT"
+
           echo "version_code=$V_CODE" >> "$GITHUB_OUTPUT"
-          echo "release_notes=$NOTES" >> "$GITHUB_OUTPUT"
+          echo "version_name=$V_NAME" >> "$GITHUB_OUTPUT"
+          {
+            echo "release_notes<<EOF_NOTES"
+            printf '%s\n' "$NOTES"
+            echo "EOF_NOTES"
+          } >> "$GITHUB_OUTPUT"
           echo "is_mandatory=$MANDATORY" >> "$GITHUB_OUTPUT"
 
-      - name: Build signed Release APK
+      - name: Build split-ABI Release APKs
+        if: steps.secrets_check.outputs.ready == 'true'
         run: |
           flutter pub get
           flutter gen-l10n
-          flutter build apk --release -t lib/main_mobile.dart \
+          flutter build apk --release --split-per-abi -t lib/main_mobile.dart \
             --build-name="${{ steps.meta.outputs.version_name }}" \
             --build-number="${{ steps.meta.outputs.version_code }}"
-          sha256sum build/app/outputs/flutter-apk/app-release.apk | awk '{print $1}' > apk.sha256
-          stat -c%s build/app/outputs/flutter-apk/app-release.apk > apk.size
 
-      - name: Upload GitHub Release CDN asset
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ steps.meta.outputs.version_name }}
-          name: SKS MANAGEMENT v${{ steps.meta.outputs.version_name }}
-          body: ${{ steps.meta.outputs.release_notes }}
-          files: build/app/outputs/flutter-apk/app-release.apk
-
-      - name: Publish update metadata to Supabase app_releases
-        if: ${{ secrets.SUPABASE_URL != '' && secrets.SUPABASE_SERVICE_ROLE_KEY != '' }}
+      - name: Generate verified delta patches & publish release
+        if: steps.secrets_check.outputs.ready == 'true'
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          RELEASE_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          RELEASE_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          RELEASE_NOTES: ${{ steps.meta.outputs.release_notes }}
+          RELEASE_MANDATORY: ${{ steps.meta.outputs.is_mandatory }}
         run: |
-          SHA256="$(cat apk.sha256)"
-          SIZE_BYTES="$(cat apk.size)"
-          APK_URL="https://github.com/${{ github.repository }}/releases/download/v${{ steps.meta.outputs.version_name }}/app-release.apk"
-          PAYLOAD=$(jq -n \
-            --argjson vc "${{ steps.meta.outputs.version_code }}" \
-            --arg vn "${{ steps.meta.outputs.version_name }}" \
-            --arg url "$APK_URL" \
-            --arg sha "$SHA256" \
-            --argjson sz "$SIZE_BYTES" \
-            --arg notes "${{ steps.meta.outputs.release_notes }}" \
-            --argjson mand "${{ steps.meta.outputs.is_mandatory }}" \
-            '{platform:"android",version_code:$vc,version_name:$vn,apk_url:$url,sha256:$sha,file_size_bytes:$sz,release_notes:$notes,is_mandatory:$mand,is_active:true}')
-          curl -fsSL -X POST \
-            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
-            -H "Content-Type: application/json" \
-            -H "Prefer: resolution=merge-duplicates" \
-            -d "$PAYLOAD" \
-            "${SUPABASE_URL}/rest/v1/app_releases?on_conflict=platform,version_code"
+          python3 .github/scripts/ci_generate_and_publish.py

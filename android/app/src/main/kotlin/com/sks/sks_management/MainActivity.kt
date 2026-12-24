@@ -18,6 +18,32 @@ class MainActivity : FlutterActivity() {
     private val updaterChannelName = "sks_management/app_updater"
     private val executor = Executors.newSingleThreadExecutor()
 
+    @Volatile
+    private var cachedBaseSha256: String? = null
+
+    private fun detectPrimaryAbi(): String {
+        val supported = Build.SUPPORTED_ABIS ?: emptyArray()
+        for (abi in supported) {
+            if (abi == "arm64-v8a" || abi == "armeabi-v7a" || abi == "x86_64") {
+                return abi
+            }
+        }
+        return "arm64-v8a"
+    }
+
+    private fun computeSha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(65536)
+        FileInputStream(file).use { input ->
+            var read = input.read(buffer)
+            while (read != -1) {
+                digest.update(buffer, 0, read)
+                read = input.read(buffer)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
@@ -25,34 +51,47 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "getAppVersionInfo" -> {
-                        try {
-                            val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                packageManager.getPackageInfo(
-                                    packageName,
-                                    PackageManager.PackageInfoFlags.of(0)
-                                )
-                            } else {
-                                @Suppress("DEPRECATION")
-                                packageManager.getPackageInfo(packageName, 0)
-                            }
-                            val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                                pkgInfo.longVersionCode.toInt()
-                            } else {
-                                @Suppress("DEPRECATION")
-                                pkgInfo.versionCode
-                            }
-                            val updatesDir = File(cacheDir, "updates").apply {
-                                if (!exists()) mkdirs()
-                            }
-                            result.success(
-                                mapOf(
+                        executor.execute {
+                            try {
+                                val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    packageManager.getPackageInfo(
+                                        packageName,
+                                        PackageManager.PackageInfoFlags.of(0)
+                                    )
+                                } else {
+                                    @Suppress("DEPRECATION")
+                                    packageManager.getPackageInfo(packageName, 0)
+                                }
+                                val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                    pkgInfo.longVersionCode.toInt()
+                                } else {
+                                    @Suppress("DEPRECATION")
+                                    pkgInfo.versionCode
+                                }
+                                val updatesDir = File(cacheDir, "updates").apply {
+                                    if (!exists()) mkdirs()
+                                }
+                                val sourcePath = applicationInfo.sourceDir
+                                var baseHash = cachedBaseSha256
+                                if (baseHash == null && !sourcePath.isNullOrBlank()) {
+                                    val srcFile = File(sourcePath)
+                                    if (srcFile.exists() && srcFile.canRead()) {
+                                        baseHash = computeSha256(srcFile)
+                                        cachedBaseSha256 = baseHash
+                                    }
+                                }
+                                val payload = mapOf(
                                     "versionCode" to versionCode,
                                     "versionName" to (pkgInfo.versionName ?: "1.0.0"),
-                                    "updateDir" to updatesDir.absolutePath
+                                    "updateDir" to updatesDir.absolutePath,
+                                    "abi" to detectPrimaryAbi(),
+                                    "installedApkPath" to sourcePath,
+                                    "installedApkSha256" to baseHash
                                 )
-                            )
-                        } catch (e: Exception) {
-                            result.error("VERSION_ERROR", e.message, null)
+                                runOnUiThread { result.success(payload) }
+                            } catch (e: Exception) {
+                                runOnUiThread { result.error("VERSION_ERROR", e.message, null) }
+                            }
                         }
                     }
 
@@ -86,19 +125,30 @@ class MainActivity : FlutterActivity() {
                         }
                         executor.execute {
                             try {
-                                val digest = MessageDigest.getInstance("SHA-256")
-                                val buffer = ByteArray(65536)
-                                FileInputStream(File(path)).use { input ->
-                                    var read = input.read(buffer)
-                                    while (read != -1) {
-                                        digest.update(buffer, 0, read)
-                                        read = input.read(buffer)
-                                    }
-                                }
-                                val hex = digest.digest().joinToString("") { "%02x".format(it) }
+                                val hex = computeSha256(File(path))
                                 runOnUiThread { result.success(hex) }
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("HASH_ERROR", e.message, null) }
+                            }
+                        }
+                    }
+
+                    "applyBsdiffPatch" -> {
+                        val oldPath = call.argument<String>("oldApkPath") ?: applicationInfo.sourceDir
+                        val patchPath = call.argument<String>("patchPath")
+                        val outPath = call.argument<String>("outApkPath")
+                        if (oldPath.isNullOrBlank() || patchPath.isNullOrBlank() || outPath.isNullOrBlank()) {
+                            result.error("INVALID_ARGS", "Patch paths missing", null)
+                            return@setMethodCallHandler
+                        }
+                        executor.execute {
+                            try {
+                                val outFile = File(outPath)
+                                BsdiffPatcher.applyPatch(File(oldPath), File(patchPath), outFile)
+                                val outSha = computeSha256(outFile)
+                                runOnUiThread { result.success(outSha) }
+                            } catch (e: Exception) {
+                                runOnUiThread { result.error("PATCH_ERROR", e.message, null) }
                             }
                         }
                     }

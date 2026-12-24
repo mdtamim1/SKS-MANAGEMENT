@@ -45,7 +45,7 @@ class _MobileLoginScreenState extends ConsumerState<MobileLoginScreen>
     if (!ctrl.isSupported || ctrl.hasAutoPrompted) return;
     ctrl.markAutoPrompted();
     final release = await ctrl.checkForUpdate(silent: true);
-    if (release != null && mounted) {
+    if (release != null && !release.isMandatory && mounted) {
       await showAndroidUpdateSheet(context);
     }
   }

@@ -1,5 +1,5 @@
 begin;
-select extensions.plan(45);
+select extensions.plan(47);
 
 do $$
 declare
@@ -528,11 +528,21 @@ select extensions.lives_ok(
   $$select * from public.app_releases$$,
   'Anon / app can query active public.app_releases feed'
 );
+select extensions.lives_ok(
+  $$select * from public.app_release_patches$$,
+  'Anon / app can query binary delta patches feed'
+);
 select extensions.throws_ok(
   $$insert into public.app_releases (version_code, version_name, apk_url) values (99, '9.9.9', 'https://evil.test/a.apk')$$,
   '42501',
   null,
   'Anon blocked from inserting into public.app_releases'
+);
+select extensions.throws_ok(
+  $$insert into public.app_release_patches (release_id, abi, from_version_code, from_apk_sha256, patch_url, patch_sha256, patch_size_bytes) values ('00000000-0000-0000-0000-000000000000', 'arm64-v8a', 1, 'abc', 'https://evil.test/p.bsdiff', 'def', 100)$$,
+  '42501',
+  null,
+  'Anon blocked from inserting into public.app_release_patches'
 );
 select extensions.throws_ok(
   $$update public.ledger_owners set name = 'Hacked'$$,

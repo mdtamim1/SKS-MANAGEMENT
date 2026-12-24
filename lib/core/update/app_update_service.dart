@@ -9,14 +9,42 @@ class AppUpdateController extends Notifier<AppUpdateProgress> {
   bool _autoPromptedOnce = false;
 
   @override
-  AppUpdateProgress build() => const AppUpdateProgress();
+  AppUpdateProgress build() => AppUpdateProgress(
+        startupCheckDone: !platform.isAndroidSelfUpdaterSupported,
+      );
 
   bool get isSupported => platform.isAndroidSelfUpdaterSupported;
   bool get hasAutoPrompted => _autoPromptedOnce;
   void markAutoPrompted() => _autoPromptedOnce = true;
 
+  AppReleaseInfo? _pickBestRelease(
+    List<dynamic> rows,
+    InstalledAppVersion installed,
+  ) {
+    if (rows.isEmpty) return null;
+    final parsed = rows
+        .whereType<Map<String, dynamic>>()
+        .map(AppReleaseInfo.fromJson)
+        .where((r) => r.versionCode > installed.versionCode)
+        .toList();
+    if (parsed.isEmpty) return null;
+
+    parsed.sort((a, b) {
+      final vcCmp = b.versionCode.compareTo(a.versionCode);
+      if (vcCmp != 0) return vcCmp;
+      // Prefer exact device ABI over universal fallback when version_code ties.
+      final aExact = a.abi == installed.abi ? 0 : 1;
+      final bExact = b.abi == installed.abi ? 0 : 1;
+      return aExact.compareTo(bExact);
+    });
+    return parsed.first;
+  }
+
   Future<AppReleaseInfo?> checkForUpdate({bool silent = true}) async {
-    if (!platform.isAndroidSelfUpdaterSupported) return null;
+    if (!platform.isAndroidSelfUpdaterSupported) {
+      state = state.copyWith(startupCheckDone: true);
+      return null;
+    }
 
     if (!silent) {
       state = state.copyWith(
@@ -25,9 +53,23 @@ class AppUpdateController extends Notifier<AppUpdateProgress> {
       );
     }
 
+    InstalledAppVersion? installed;
+    AppReleaseInfo? cachedMandatory;
+
     try {
-      final installed = await platform.getInstalledAppVersion();
-      if (installed == null) return null;
+      installed = await platform.getInstalledAppVersion();
+      if (installed == null) {
+        state = state.copyWith(startupCheckDone: true);
+        return null;
+      }
+
+      cachedMandatory =
+          await platform.loadPendingMandatoryRelease(installed.updateDir);
+      if (cachedMandatory != null &&
+          cachedMandatory.versionCode <= installed.versionCode) {
+        await platform.clearPendingMandatoryRelease(installed.updateDir);
+        cachedMandatory = null;
+      }
 
       final client = ref.read(supabaseClientProvider);
       final rows = await client
@@ -35,37 +77,78 @@ class AppUpdateController extends Notifier<AppUpdateProgress> {
           .select()
           .eq('platform', 'android')
           .eq('is_active', true)
+          .inFilter('abi', [installed.abi, 'universal'])
           .order('version_code', ascending: false)
-          .limit(1);
+          .limit(8);
 
-      if (rows.isEmpty) {
+      var latest = _pickBestRelease(rows, installed);
+      if (latest == null) {
+        await platform.clearPendingMandatoryRelease(installed.updateDir);
         state = AppUpdateProgress(
           phase: AppUpdatePhase.upToDate,
           installed: installed,
+          startupCheckDone: true,
         );
         return null;
       }
 
-      final latest = AppReleaseInfo.fromJson(rows.first);
-      if (latest.versionCode > installed.versionCode) {
-        state = AppUpdateProgress(
-          phase: AppUpdatePhase.available,
-          installed: installed,
-          availableRelease: latest,
-        );
-        return latest;
+      // Attach binary delta patch if an exact match exists for this installed APK.
+      if (installed.apkSha256 != null && installed.apkSha256!.isNotEmpty) {
+        final patchRows = await client
+            .from('app_release_patches')
+            .select()
+            .eq('release_id', latest.id)
+            .eq('from_apk_sha256', installed.apkSha256!)
+            .limit(1);
+        if (patchRows.isNotEmpty) {
+          latest = latest.copyWith(
+            deltaPatch: AppPatchInfo.fromJson(patchRows.first),
+          );
+        }
+      }
+
+      if (latest.isMandatory) {
+        await platform.savePendingMandatoryRelease(installed.updateDir, latest);
+      } else {
+        await platform.clearPendingMandatoryRelease(installed.updateDir);
       }
 
       state = AppUpdateProgress(
-        phase: AppUpdatePhase.upToDate,
+        phase: AppUpdatePhase.available,
         installed: installed,
+        availableRelease: latest,
+        totalBytes: latest.effectiveDownloadBytes ?? 0,
+        startupCheckDone: true,
+        usingDeltaPatch: latest.deltaPatch != null,
       );
-      return null;
+      return latest;
     } catch (e) {
+      if (cachedMandatory != null &&
+          installed != null &&
+          cachedMandatory.isMandatory &&
+          cachedMandatory.versionCode > installed.versionCode) {
+        state = AppUpdateProgress(
+          phase: AppUpdatePhase.available,
+          installed: installed,
+          availableRelease: cachedMandatory,
+          totalBytes: cachedMandatory.effectiveDownloadBytes ?? 0,
+          startupCheckDone: true,
+          usingDeltaPatch: cachedMandatory.deltaPatch != null,
+        );
+        return cachedMandatory;
+      }
+
       if (!silent) {
         state = state.copyWith(
           phase: AppUpdatePhase.error,
+          installed: installed,
           errorMessage: e.toString(),
+          startupCheckDone: true,
+        );
+      } else {
+        state = state.copyWith(
+          installed: installed,
+          startupCheckDone: true,
         );
       }
       return null;
@@ -78,40 +161,113 @@ class AppUpdateController extends Notifier<AppUpdateProgress> {
         state.installed ?? await platform.getInstalledAppVersion();
     if (release == null || installed == null) return;
 
+    final patch = release.deltaPatch;
+    final useDelta = patch != null;
+
     state = state.copyWith(
       phase: AppUpdatePhase.downloading,
       installed: installed,
       receivedBytes: 0,
-      totalBytes: release.fileSizeBytes ?? 0,
+      totalBytes: useDelta
+          ? patch.patchSizeBytes
+          : (release.fileSizeBytes ?? 0),
       bytesPerSecond: 0,
+      usingDeltaPatch: useDelta,
       errorMessage: null,
     );
 
     try {
-      final apkPath = await platform.downloadVerifiedApk(
-        release: release,
-        installed: installed,
-        onProgress: (received, total, bps) {
-          state = state.copyWith(
-            phase: AppUpdatePhase.downloading,
-            receivedBytes: received,
-            totalBytes: total,
-            bytesPerSecond: bps,
+      String finalApkPath;
+      if (useDelta) {
+        try {
+          final patchTarget =
+              '${installed.updateDir}/patch-v${release.versionCode}.bsdiff';
+          final downloadedPatchPath = await platform.downloadVerifiedUpdateFile(
+            url: patch.patchUrl,
+            targetPath: patchTarget,
+            installed: installed,
+            expectApkMagic: false,
+            expectedSha256: patch.patchSha256,
+            fallbackSizeBytes: patch.patchSizeBytes,
+            onProgress: (received, total, bps) {
+              state = state.copyWith(
+                phase: AppUpdatePhase.downloading,
+                receivedBytes: received,
+                totalBytes: total,
+                bytesPerSecond: bps,
+                usingDeltaPatch: true,
+              );
+            },
+            onVerifying: () {
+              state = state.copyWith(
+                phase: AppUpdatePhase.verifying,
+                usingDeltaPatch: true,
+              );
+            },
           );
-        },
-        onVerifying: () {
-          state = state.copyWith(phase: AppUpdatePhase.verifying);
-        },
-      );
 
-      state = state.copyWith(downloadedApkPath: apkPath);
-      await _triggerInstall(apkPath);
+          state = state.copyWith(
+            phase: AppUpdatePhase.patching,
+            usingDeltaPatch: true,
+          );
+          finalApkPath = await platform.applyDeltaPatchAndVerify(
+            release: release,
+            installed: installed,
+            patchPath: downloadedPatchPath,
+          );
+        } catch (_) {
+          // Seamless fallback to full split APK if device APK cannot be patched.
+          finalApkPath = await _downloadFullApk(release, installed);
+        }
+      } else {
+        finalApkPath = await _downloadFullApk(release, installed);
+      }
+
+      state = state.copyWith(downloadedApkPath: finalApkPath);
+      await _triggerInstall(finalApkPath);
     } catch (e) {
       state = state.copyWith(
         phase: AppUpdatePhase.error,
         errorMessage: e.toString(),
       );
     }
+  }
+
+  Future<String> _downloadFullApk(
+    AppReleaseInfo release,
+    InstalledAppVersion installed,
+  ) {
+    state = state.copyWith(
+      phase: AppUpdatePhase.downloading,
+      receivedBytes: 0,
+      totalBytes: release.fileSizeBytes ?? 0,
+      bytesPerSecond: 0,
+      usingDeltaPatch: false,
+      errorMessage: null,
+    );
+    return platform.downloadVerifiedUpdateFile(
+      url: release.apkUrl,
+      targetPath: '${installed.updateDir}/sks-v${release.versionCode}.apk',
+      installed: installed,
+      expectApkMagic: true,
+      expectedSha256: release.sha256,
+      fallbackSizeBytes: release.fileSizeBytes,
+      onProgress: (received, total, bps) {
+        state = state.copyWith(
+          phase: AppUpdatePhase.downloading,
+          receivedBytes: received,
+          totalBytes: total,
+          bytesPerSecond: bps,
+          usingDeltaPatch: false,
+        );
+      },
+      onVerifying: () {
+        state = state.copyWith(
+          phase: AppUpdatePhase.verifying,
+          usingDeltaPatch: false,
+        );
+      },
+    );
   }
 
   Future<void> resumeInstallAfterPermission() async {

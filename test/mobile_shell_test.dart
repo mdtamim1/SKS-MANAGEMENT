@@ -540,4 +540,85 @@ void main() {
     expect(find.text('Downloading...'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+      'Android MandatoryUpdateBlockingScreen enforces hard lock & displays delta patch size',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 780));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    const patch = AppPatchInfo(
+      id: 'patch-1',
+      abi: 'arm64-v8a',
+      fromVersionCode: 1,
+      fromApkSha256: 'deadbeef',
+      patchUrl: 'https://example.com/p.bsdiff',
+      patchSha256: 'cafebabe',
+      patchSizeBytes: 2 * 1024 * 1024,
+    );
+    const release = AppReleaseInfo(
+      id: 'rel-6',
+      abi: 'arm64-v8a',
+      versionCode: 6,
+      versionName: '1.0.6',
+      apkUrl: 'https://example.com/full.apk',
+      fileSizeBytes: 23 * 1024 * 1024,
+      releaseNotes: 'Auto delta security patch',
+      isMandatory: true,
+      deltaPatch: patch,
+    );
+    const installed = InstalledAppVersion(
+      versionCode: 1,
+      versionName: '1.0.0',
+      updateDir: '/tmp',
+      abi: 'arm64-v8a',
+    );
+
+    expect(release.effectiveDownloadBytes, 2 * 1024 * 1024);
+
+    final fakeCtrl = _FakeAppUpdateController(
+      const AppUpdateProgress(
+        phase: AppUpdatePhase.available,
+        installed: installed,
+        availableRelease: release,
+        startupCheckDone: true,
+        usingDeltaPatch: true,
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appUpdateControllerProvider.overrideWith(() => fakeCtrl),
+        ],
+        child: MaterialApp(
+          theme: SksTheme.light(),
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          supportedLocales: const [Locale('en'), Locale('bn')],
+          home: const MandatoryUpdateBlockingScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(fakeCtrl.state.isMandatoryLocked, isTrue);
+    expect(find.text('MANDATORY UPDATE REQUIRED'), findsOneWidget);
+    expect(find.text('v1.0.0  →  v1.0.6 (2.0 MB)'), findsOneWidget);
+    expect(
+      find.text('Smart Delta Update: 2.0 MB (vs 23.0 MB full)'),
+      findsOneWidget,
+    );
+    expect(find.text('Later'), findsNothing);
+    expect(
+      find.text('This update must be installed before opening the app.'),
+      findsOneWidget,
+    );
+
+    fakeCtrl.state = fakeCtrl.state.copyWith(phase: AppUpdatePhase.patching);
+    await tester.pump();
+    expect(find.text('Applying delta patch...'), findsOneWidget);
+    expect(find.text('PATCH'), findsOneWidget);
+    expect(find.text('Patching...'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
