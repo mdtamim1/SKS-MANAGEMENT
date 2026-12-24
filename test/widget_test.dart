@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sks_management/core/auth/auth_controller.dart';
 import 'package:sks_management/core/auth/auth_models.dart';
 import 'package:sks_management/core/theme/sks_theme.dart';
+import 'package:sks_management/core/update/app_update_models.dart';
+import 'package:sks_management/core/update/app_update_service.dart';
 import 'package:sks_management/l10n/app_localizations.dart';
 import 'package:sks_management/portals/auth/login_screen.dart';
 import 'package:sks_management/shared/widgets/portal_guard_screens.dart';
@@ -53,6 +55,8 @@ void main() {
     expect(find.text('Single-Operator Control • Google Auth 2FA'), findsOneWidget);
     expect(find.byKey(const Key('view_as_guest_button')), findsOneWidget);
     expect(find.text('View as Guest (Read-Only)'), findsOneWidget);
+    expect(find.byKey(const Key('download_our_apps_button')), findsOneWidget);
+    expect(find.text('Download Our Apps'), findsOneWidget);
     expect(find.text('Sign Up'), findsNothing);
     expect(find.text('Owner Portal'), findsNothing);
     expect(find.text('Super Admin Control Center'), findsNothing);
@@ -75,6 +79,47 @@ void main() {
     await tester.tap(find.text('EN / BN'));
     await tester.pumpAndSettle();
     expect(find.text('সাইন ইন করুন'), findsNWidgets(2));
+    expect(find.text('আমাদের অ্যাপ ডাউনলোড করুন'), findsOneWidget);
+  });
+
+  testWidgets('Web LoginScreen Download Our Apps displays live APK version & MB', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 860));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authControllerProvider.overrideWith(_FakeSignedOutAuth.new),
+          latestAndroidReleaseProvider.overrideWith(
+            (_) async => const AppReleaseInfo(
+              id: 'rel-2',
+              abi: 'arm64-v8a',
+              versionCode: 2,
+              versionName: '1.0.2',
+              apkUrl: 'https://github.com/mdtamim1/SKS-MANAGEMENT/releases/download/v1.0.2/sks-management-v1.0.2-arm64-v8a.apk',
+              fileSizeBytes: 23101481,
+            ),
+          ),
+        ],
+        child: Consumer(
+          builder: (context, ref, _) => MaterialApp(
+            theme: SksTheme.light(),
+            locale: ref.watch(localeProvider),
+            supportedLocales: const [Locale('en'), Locale('bn')],
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              ...GlobalMaterialLocalizations.delegates,
+            ],
+            home: const LoginScreen(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Download Our Apps'), findsOneWidget);
+    expect(find.text('Android APK • v1.0.2 • 22.0 MB'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('MfaGateScreen prompts Google Authenticator 6-digit verification (#11)', (tester) async {

@@ -1,9 +1,56 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../auth/auth_controller.dart';
 import 'app_update_models.dart';
 import 'app_update_platform_stub.dart'
     if (dart.library.io) 'app_update_platform_io.dart' as platform;
+
+/// Selects the highest-version release, preferring [preferredAbi] on version ties.
+AppReleaseInfo? selectBestAndroidRelease(
+  List<dynamic> rows, {
+  String preferredAbi = 'arm64-v8a',
+  int minExclusiveVersionCode = 0,
+}) {
+  if (rows.isEmpty) return null;
+  final parsed = rows
+      .whereType<Map<String, dynamic>>()
+      .map(AppReleaseInfo.fromJson)
+      .where((r) => r.versionCode > minExclusiveVersionCode)
+      .toList();
+  if (parsed.isEmpty) return null;
+
+  parsed.sort((a, b) {
+    final vcCmp = b.versionCode.compareTo(a.versionCode);
+    if (vcCmp != 0) return vcCmp;
+    final aExact = a.abi == preferredAbi ? 0 : 1;
+    final bExact = b.abi == preferredAbi ? 0 : 1;
+    return aExact.compareTo(bExact);
+  });
+  return parsed.first;
+}
+
+/// Fetches the latest active Android APK metadata from `public.app_releases`.
+Future<AppReleaseInfo?> fetchLatestAndroidRelease(
+  SupabaseClient client, {
+  String preferredAbi = 'arm64-v8a',
+  int minExclusiveVersionCode = 0,
+}) async {
+  final rows = await client
+      .from('app_releases')
+      .select()
+      .eq('platform', 'android')
+      .eq('is_active', true)
+      .inFilter('abi', [preferredAbi, 'universal'])
+      .order('version_code', ascending: false)
+      .limit(8);
+
+  return selectBestAndroidRelease(
+    rows,
+    preferredAbi: preferredAbi,
+    minExclusiveVersionCode: minExclusiveVersionCode,
+  );
+}
 
 class AppUpdateController extends Notifier<AppUpdateProgress> {
   bool _autoPromptedOnce = false;
@@ -16,29 +63,6 @@ class AppUpdateController extends Notifier<AppUpdateProgress> {
   bool get isSupported => platform.isAndroidSelfUpdaterSupported;
   bool get hasAutoPrompted => _autoPromptedOnce;
   void markAutoPrompted() => _autoPromptedOnce = true;
-
-  AppReleaseInfo? _pickBestRelease(
-    List<dynamic> rows,
-    InstalledAppVersion installed,
-  ) {
-    if (rows.isEmpty) return null;
-    final parsed = rows
-        .whereType<Map<String, dynamic>>()
-        .map(AppReleaseInfo.fromJson)
-        .where((r) => r.versionCode > installed.versionCode)
-        .toList();
-    if (parsed.isEmpty) return null;
-
-    parsed.sort((a, b) {
-      final vcCmp = b.versionCode.compareTo(a.versionCode);
-      if (vcCmp != 0) return vcCmp;
-      // Prefer exact device ABI over universal fallback when version_code ties.
-      final aExact = a.abi == installed.abi ? 0 : 1;
-      final bExact = b.abi == installed.abi ? 0 : 1;
-      return aExact.compareTo(bExact);
-    });
-    return parsed.first;
-  }
 
   Future<AppReleaseInfo?> checkForUpdate({bool silent = true}) async {
     if (!platform.isAndroidSelfUpdaterSupported) {
@@ -72,16 +96,11 @@ class AppUpdateController extends Notifier<AppUpdateProgress> {
       }
 
       final client = ref.read(supabaseClientProvider);
-      final rows = await client
-          .from('app_releases')
-          .select()
-          .eq('platform', 'android')
-          .eq('is_active', true)
-          .inFilter('abi', [installed.abi, 'universal'])
-          .order('version_code', ascending: false)
-          .limit(8);
-
-      var latest = _pickBestRelease(rows, installed);
+      var latest = await fetchLatestAndroidRelease(
+        client,
+        preferredAbi: installed.abi,
+        minExclusiveVersionCode: installed.versionCode,
+      );
       if (latest == null) {
         await platform.clearPendingMandatoryRelease(installed.updateDir);
         state = AppUpdateProgress(
@@ -301,3 +320,13 @@ final appUpdateControllerProvider =
     NotifierProvider<AppUpdateController, AppUpdateProgress>(
   AppUpdateController.new,
 );
+
+/// Public active release feed used by Web Login "Download Our Apps" CTA.
+final latestAndroidReleaseProvider = FutureProvider<AppReleaseInfo?>((ref) async {
+  try {
+    final client = ref.read(supabaseClientProvider);
+    return await fetchLatestAndroidRelease(client);
+  } catch (_) {
+    return null;
+  }
+});

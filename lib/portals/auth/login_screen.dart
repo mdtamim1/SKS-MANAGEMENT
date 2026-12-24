@@ -4,6 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/auth/auth_controller.dart';
 import '../../core/auth/auth_models.dart';
 import '../../core/theme/sks_tokens.dart';
+import '../../core/update/apk_web_download_stub.dart'
+    if (dart.library.js_interop) '../../core/update/apk_web_download_web.dart'
+    as apk_dl;
+import '../../core/update/app_update_models.dart';
+import '../../core/update/app_update_service.dart';
 import '../../l10n/app_localizations.dart';
 import '../../shared/widgets/sks_logo.dart';
 import '../../shared/widgets/tactile_3d_card.dart';
@@ -23,7 +28,51 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
   bool _obscurePassword = true;
+  bool _downloadingApp = false;
   String? _localError;
+
+  static const _fallbackReleasesUrl =
+      'https://github.com/mdtamim1/SKS-MANAGEMENT/releases/latest';
+
+  Future<void> _downloadAndroidApp(AppReleaseInfo? cachedRelease) async {
+    if (_downloadingApp) return;
+    setState(() => _downloadingApp = true);
+    try {
+      var release = cachedRelease;
+      release ??= await ref
+          .refresh(latestAndroidReleaseProvider.future)
+          .timeout(const Duration(seconds: 4), onTimeout: () => null);
+
+      if (release != null) {
+        apk_dl.triggerBrowserUrlDownload(
+          release.apkUrl,
+          downloadFilename:
+              'sks-management-v${release.versionName}-${release.abi}.apk',
+        );
+      } else {
+        apk_dl.triggerBrowserUrlDownload(_fallbackReleasesUrl);
+      }
+
+      if (mounted) {
+        final isBn = Localizations.localeOf(context).languageCode == 'bn';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              release != null
+                  ? (isBn
+                      ? 'SKS MANAGEMENT v${release.versionName} APK ডাউনলোড শুরু হয়েছে...'
+                      : 'Downloading SKS MANAGEMENT v${release.versionName} APK...')
+                  : (isBn
+                      ? 'অ্যাপ ডাউনলোড পেজ খোলা হয়েছে।'
+                      : 'Opened latest Android APK releases page.'),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _downloadingApp = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -334,6 +383,112 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                   child: Text(l10n.forgotPassword),
                                 ),
                               ],
+                            ),
+                            const SizedBox(height: 10),
+                            Divider(height: 1, color: p.border),
+                            const SizedBox(height: 12),
+                            Consumer(
+                              builder: (context, ref, _) {
+                                final release = ref
+                                    .watch(latestAndroidReleaseProvider)
+                                    .asData
+                                    ?.value;
+                                final isBn =
+                                    Localizations.localeOf(context)
+                                            .languageCode ==
+                                        'bn';
+                                final sizeLabel = release?.fileSizeBytes != null
+                                    ? ' • ${(release!.fileSizeBytes! / (1024 * 1024)).toStringAsFixed(1)} MB'
+                                    : '';
+                                final badgeText = release != null
+                                    ? 'Android APK • v${release.versionName}$sizeLabel'
+                                    : 'Android APK';
+
+                                return InkWell(
+                                  key: const Key('download_our_apps_button'),
+                                  borderRadius: BorderRadius.circular(14),
+                                  onTap: (isLoading || _downloadingApp)
+                                      ? null
+                                      : () => _downloadAndroidApp(release),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 11,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: p.surfaceAlt,
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                        color: p.brass.withValues(alpha: 0.45),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Container(
+                                          width: 36,
+                                          height: 36,
+                                          decoration: BoxDecoration(
+                                            color: SksColors.inkNavy,
+                                            borderRadius:
+                                                BorderRadius.circular(10),
+                                          ),
+                                          child: const Icon(
+                                            Icons.android_rounded,
+                                            color: Color(0xFF45C18A),
+                                            size: 20,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                isBn
+                                                    ? 'আমাদের অ্যাপ ডাউনলোড করুন'
+                                                    : 'Download Our Apps',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  color: p.textPrimary,
+                                                  fontSize: 13.5,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                              Text(
+                                                badgeText,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  color: p.textSecondary,
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w500,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        if (_downloadingApp)
+                                          const SizedBox(
+                                            width: 18,
+                                            height: 18,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          )
+                                        else
+                                          Icon(
+                                            Icons.download_rounded,
+                                            color: p.brass,
+                                            size: 20,
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
                             ),
                           ],
                         ),
