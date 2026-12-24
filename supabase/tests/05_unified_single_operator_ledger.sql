@@ -1,5 +1,5 @@
 begin;
-select extensions.plan(33);
+select extensions.plan(42);
 
 do $$
 declare
@@ -20,14 +20,38 @@ begin
 end $$;
 
 set local role anon;
-select extensions.throws_ok(
+select extensions.lives_ok(
   $$select * from public.v_company_box_dashboard$$,
-  '42501',
-  null,
-  'Anon blocked from v_company_box_dashboard'
+  'Guest (anon) has read-only SELECT access to v_company_box_dashboard'
+);
+select extensions.lives_ok(
+  $$select * from public.v_owner_ledger_summary$$,
+  'Guest (anon) has read-only SELECT access to v_owner_ledger_summary'
+);
+select extensions.lives_ok(
+  $$select public.ul_get_monthly_audit()$$,
+  'Guest (anon) can read monthly audit summary'
 );
 select extensions.throws_ok(
-  $$select public.ul_create_owner('Fail', null, 0, null)$$,
+  $$insert into public.ledger_owners (name) values ('Blocked Guest Insert')$$,
+  '42501',
+  null,
+  'Guest (anon) blocked from INSERT on ledger_owners'
+);
+select extensions.throws_ok(
+  $$delete from public.ledger_works$$,
+  '42501',
+  null,
+  'Guest (anon) blocked from DELETE on ledger_works'
+);
+select extensions.throws_ok(
+  $$select * from public.profiles$$,
+  '42501',
+  null,
+  'Guest (anon) blocked from sensitive profiles table'
+);
+select extensions.throws_ok(
+  $$select public.ul_create_owner('Fail', null, 0, null, null)$$,
   '42501',
   null,
   'Anon blocked from ul_create_owner'
@@ -473,6 +497,37 @@ select extensions.is(
   ),
   true,
   'ul_export_full_backup returns full JSON backup covering all 7 unified ledger tables'
+);
+
+-- ERP v6 Checks: Owner Lifetime Given/Taken + Direct Spend + Guest Post-Setup Read-Only Check
+select extensions.is(
+  (select total_deposited_paisa from public.v_owner_ledger_summary where name = 'Test Owner B Updated' limit 1),
+  600000::bigint,
+  'Owner lifetime deposited total tracks 600000'
+);
+select extensions.is(
+  (select total_lifetime_withdrawn_paisa from public.v_owner_ledger_summary where name = 'Test Owner B Updated' limit 1),
+  300000::bigint,
+  'Owner lifetime withdrawn total tracks both owner-bal + company-box draws (300000)'
+);
+select extensions.is(
+  (select total_direct_spend_paisa from public.v_owner_ledger_summary where name = 'Test Owner B Updated' limit 1),
+  600000::bigint,
+  'Owner direct spend tracks company outlays separately from personal draws'
+);
+
+set local role anon;
+select extensions.throws_ok(
+  $$update public.ledger_owners set name = 'Hacked'$$,
+  '42501',
+  null,
+  'Guest (anon) blocked from UPDATE on ledger_owners'
+);
+select extensions.throws_ok(
+  $$select public.ul_delete_ledger_entry('owner_person', '00000000-0000-0000-0000-000000000000')$$,
+  '42501',
+  null,
+  'Guest (anon) blocked from TOTP delete RPC'
 );
 
 select * from extensions.finish();

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/auth/auth_controller.dart';
 import '../../../../core/money/money.dart';
 import '../../../../core/theme/sks_tokens.dart';
 import '../../domain/unified_models.dart';
@@ -52,6 +53,7 @@ class _WorkforceLedgerViewState extends ConsumerState<WorkforceLedgerView> {
   @override
   Widget build(BuildContext context) {
     final p = SksPalette.of(context);
+    final isGuest = ref.watch(isReadOnlyGuestProvider);
     final listAsync = ref.watch(staffSummariesProvider(widget.roleType));
     final list = listAsync.asData?.value ?? const <StaffLedgerSummary>[];
     final owners =
@@ -128,20 +130,22 @@ class _WorkforceLedgerViewState extends ConsumerState<WorkforceLedgerView> {
                       if (v != null) setState(() => _statusFilter = v);
                     },
                   ),
-                  OutlinedButton.icon(
-                    onPressed: _syncing ? null : _syncMonth,
-                    icon: const Icon(Icons.sync, size: 16),
-                    label: Text(_syncing ? 'Syncing...' : 'Sync 1st-of-Month'),
-                  ),
-                  FilledButton.icon(
-                    onPressed: () => showAddStaffDialog(
-                      context,
-                      ref,
-                      roleType: widget.roleType,
+                  if (!isGuest) ...[
+                    OutlinedButton.icon(
+                      onPressed: _syncing ? null : _syncMonth,
+                      icon: const Icon(Icons.sync, size: 16),
+                      label: Text(_syncing ? 'Syncing...' : 'Sync 1st-of-Month'),
                     ),
-                    icon: const Icon(Icons.add, size: 17),
-                    label: Text('Add $roleLabel'),
-                  ),
+                    FilledButton.icon(
+                      onPressed: () => showAddStaffDialog(
+                        context,
+                        ref,
+                        roleType: widget.roleType,
+                      ),
+                      icon: const Icon(Icons.add, size: 17),
+                      label: Text('Add $roleLabel'),
+                    ),
+                  ],
                 ],
               ),
             ],
@@ -182,7 +186,7 @@ class _WorkforceLedgerViewState extends ConsumerState<WorkforceLedgerView> {
                                 : 'Adjust the status filter to view all profiles.',
                             textAlign: TextAlign.center,
                           ),
-                          if (list.isEmpty) ...[
+                          if (list.isEmpty && !isGuest) ...[
                             const SizedBox(height: 14),
                             FilledButton.icon(
                               onPressed: () => showAddStaffDialog(
@@ -384,6 +388,7 @@ class _PersonCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = SksPalette.of(context);
+    final isGuest = ref.watch(isReadOnlyGuestProvider);
     final pending = person.pendingBalancePaisa;
     final pendingColor = pending > 0
         ? p.warning
@@ -475,14 +480,34 @@ class _PersonCard extends ConsumerWidget {
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        if (pending > 0)
-                          FilledButton.tonalIcon(
-                            style: FilledButton.styleFrom(
+                    if (!isGuest) ...[
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          if (pending > 0)
+                            FilledButton.tonalIcon(
+                              style: FilledButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              onPressed: () => showStaffTxnDialog(
+                                context,
+                                ref,
+                                person: person,
+                                owners: owners,
+                                initialType: 'salary_payment',
+                              ),
+                              icon: const Icon(Icons.payments_outlined, size: 14),
+                              label: const Text('Pay Salary'),
+                            ),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 10,
                                 vertical: 4,
@@ -495,32 +520,14 @@ class _PersonCard extends ConsumerWidget {
                               ref,
                               person: person,
                               owners: owners,
-                              initialType: 'salary_payment',
+                              initialType: 'previous_due',
                             ),
-                            icon: const Icon(Icons.payments_outlined, size: 14),
-                            label: const Text('Pay Salary'),
+                            icon: const Icon(Icons.history_outlined, size: 14),
+                            label: const Text('+ Prev Due'),
                           ),
-                        OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          onPressed: () => showStaffTxnDialog(
-                            context,
-                            ref,
-                            person: person,
-                            owners: owners,
-                            initialType: 'previous_due',
-                          ),
-                          icon: const Icon(Icons.history_outlined, size: 14),
-                          label: const Text('+ Prev Due'),
-                        ),
-                      ],
-                    ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -590,6 +597,7 @@ class _FloatingPersonDropdown extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = SksPalette.of(context);
+    final isGuest = ref.watch(isReadOnlyGuestProvider);
     final roleLabel = person.roleType == 'manager' ? 'Manager' : 'Staff';
     final pending = person.pendingBalancePaisa;
     final statusColor = person.isActive ? p.positive : p.warning;
@@ -769,43 +777,45 @@ class _FloatingPersonDropdown extends ConsumerWidget {
                     icon: const Icon(Icons.receipt_long_outlined, size: 15),
                     label: const Text('Salary & Khata'),
                   ),
-                OutlinedButton.icon(
-                  onPressed: () => showEditStaffProfileDialog(
-                    context,
-                    ref,
-                    person: person,
+                if (!isGuest) ...[
+                  OutlinedButton.icon(
+                    onPressed: () => showEditStaffProfileDialog(
+                      context,
+                      ref,
+                      person: person,
+                    ),
+                    icon: const Icon(Icons.edit_outlined, size: 15),
+                    label: const Text('Edit Info & Rate'),
                   ),
-                  icon: const Icon(Icons.edit_outlined, size: 15),
-                  label: const Text('Edit Info & Rate'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () =>
-                      _confirmToggleStaffActive(context, ref, person),
-                  icon: Icon(
-                    person.isActive
-                        ? Icons.pause_circle_outline
-                        : Icons.play_circle_outline,
-                    size: 15,
+                  OutlinedButton.icon(
+                    onPressed: () =>
+                        _confirmToggleStaffActive(context, ref, person),
+                    icon: Icon(
+                      person.isActive
+                          ? Icons.pause_circle_outline
+                          : Icons.play_circle_outline,
+                      size: 15,
+                    ),
+                    label: Text(person.isActive ? 'Deactivate' : 'Reactivate'),
                   ),
-                  label: Text(person.isActive ? 'Deactivate' : 'Reactivate'),
-                ),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: p.negative,
-                    side: BorderSide(color: p.negative.withValues(alpha: 0.5)),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: p.negative,
+                      side: BorderSide(color: p.negative.withValues(alpha: 0.5)),
+                    ),
+                    onPressed: () => showVerifyTotpDeleteDialog(
+                      context,
+                      ref,
+                      entityType: 'staff_person',
+                      entryId: person.id,
+                      entryTitle: '${person.fullName} ($roleLabel)',
+                      amountText:
+                          'Paid: ${person.totalPaid.format()} • Pending: ${person.pendingBalance.format()}',
+                    ),
+                    icon: const Icon(Icons.delete_outline, size: 15),
+                    label: const Text('Delete (2FA)'),
                   ),
-                  onPressed: () => showVerifyTotpDeleteDialog(
-                    context,
-                    ref,
-                    entityType: 'staff_person',
-                    entryId: person.id,
-                    entryTitle: '${person.fullName} ($roleLabel)',
-                    amountText:
-                        'Paid: ${person.totalPaid.format()} • Pending: ${person.pendingBalance.format()}',
-                  ),
-                  icon: const Icon(Icons.delete_outline, size: 15),
-                  label: const Text('Delete (2FA)'),
-                ),
+                ],
               ],
             ),
           ],
@@ -829,6 +839,7 @@ class _PersonKhataPanel extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = SksPalette.of(context);
+    final isGuest = ref.watch(isReadOnlyGuestProvider);
     final txnsAsync = ref.watch(staffTxnsProvider(person.id));
     final txns = txnsAsync.asData?.value ?? const <StaffTxn>[];
 
@@ -878,81 +889,107 @@ class _PersonKhataPanel extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            FilledButton.icon(
-              onPressed: () => showStaffTxnDialog(
-                context,
-                ref,
-                person: person,
-                owners: owners,
-                initialType: 'salary_payment',
+        if (!isGuest)
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                onPressed: () => showStaffTxnDialog(
+                  context,
+                  ref,
+                  person: person,
+                  owners: owners,
+                  initialType: 'salary_payment',
+                ),
+                icon: const Icon(Icons.payments_outlined, size: 16),
+                label: const Text('Pay Salary'),
               ),
-              icon: const Icon(Icons.payments_outlined, size: 16),
-              label: const Text('Pay Salary'),
+              OutlinedButton.icon(
+                onPressed: () => showStaffTxnDialog(
+                  context,
+                  ref,
+                  person: person,
+                  owners: owners,
+                  initialType: 'previous_due',
+                ),
+                icon: const Icon(Icons.history_outlined, size: 16),
+                label: const Text('Previous Due'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => showStaffTxnDialog(
+                  context,
+                  ref,
+                  person: person,
+                  owners: owners,
+                  initialType: 'advance_taken',
+                ),
+                icon: const Icon(Icons.fast_forward_outlined, size: 16),
+                label: const Text('Give Advance'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => showEditStaffProfileDialog(
+                  context,
+                  ref,
+                  person: person,
+                ),
+                icon: const Icon(Icons.edit_outlined, size: 16),
+                label: const Text('Edit Info & Rate'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => _confirmToggleStaffActive(context, ref, person),
+                icon: Icon(
+                  person.isActive
+                      ? Icons.pause_circle_outline
+                      : Icons.play_circle_outline,
+                  size: 16,
+                ),
+                label: Text(person.isActive ? 'Deactivate' : 'Reactivate'),
+              ),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: p.negative,
+                  side: BorderSide(color: p.negative.withValues(alpha: 0.5)),
+                ),
+                onPressed: () => showVerifyTotpDeleteDialog(
+                  context,
+                  ref,
+                  entityType: 'staff_person',
+                  entryId: person.id,
+                  entryTitle: person.fullName,
+                  amountText:
+                      'Paid: ${person.totalPaid.format()} • Pending: ${person.pendingBalance.format()}',
+                ),
+                icon: const Icon(Icons.delete_outline, size: 16),
+                label: const Text('Delete'),
+              ),
+            ],
+          )
+        else
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: p.warningBg,
+              borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
+              border: Border.all(color: p.warning.withValues(alpha: 0.4)),
             ),
-            OutlinedButton.icon(
-              onPressed: () => showStaffTxnDialog(
-                context,
-                ref,
-                person: person,
-                owners: owners,
-                initialType: 'previous_due',
-              ),
-              icon: const Icon(Icons.history_outlined, size: 16),
-              label: const Text('Previous Due'),
+            child: Row(
+              children: [
+                Icon(Icons.visibility_outlined, size: 15, color: p.warning),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Read-Only Guest View • Salary actions & edits disabled',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: p.warning,
+                    ),
+                  ),
+                ),
+              ],
             ),
-            OutlinedButton.icon(
-              onPressed: () => showStaffTxnDialog(
-                context,
-                ref,
-                person: person,
-                owners: owners,
-                initialType: 'advance_taken',
-              ),
-              icon: const Icon(Icons.fast_forward_outlined, size: 16),
-              label: const Text('Give Advance'),
-            ),
-            OutlinedButton.icon(
-              onPressed: () => showEditStaffProfileDialog(
-                context,
-                ref,
-                person: person,
-              ),
-              icon: const Icon(Icons.edit_outlined, size: 16),
-              label: const Text('Edit Info & Rate'),
-            ),
-            OutlinedButton.icon(
-              onPressed: () => _confirmToggleStaffActive(context, ref, person),
-              icon: Icon(
-                person.isActive
-                    ? Icons.pause_circle_outline
-                    : Icons.play_circle_outline,
-                size: 16,
-              ),
-              label: Text(person.isActive ? 'Deactivate' : 'Reactivate'),
-            ),
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: p.negative,
-                side: BorderSide(color: p.negative.withValues(alpha: 0.5)),
-              ),
-              onPressed: () => showVerifyTotpDeleteDialog(
-                context,
-                ref,
-                entityType: 'staff_person',
-                entryId: person.id,
-                entryTitle: person.fullName,
-                amountText:
-                    'Paid: ${person.totalPaid.format()} • Pending: ${person.pendingBalance.format()}',
-              ),
-              icon: const Icon(Icons.delete_outline, size: 16),
-              label: const Text('Delete'),
-            ),
-          ],
-        ),
+          ),
         const SizedBox(height: 16),
         Text(
           'SALARY & LEDGER HISTORY (${txns.length})',
@@ -991,18 +1028,19 @@ class _PersonKhataPanel extends ConsumerWidget {
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
-                    IconButton(
-                      tooltip: 'Delete entry (Google Authenticator)',
-                      icon: const Icon(Icons.delete_outline, size: 18),
-                      onPressed: () => showVerifyTotpDeleteDialog(
-                        context,
-                        ref,
-                        entityType: 'staff_txn',
-                        entryId: t.id,
-                        entryTitle: t.title,
-                        amountText: t.amount.format(),
+                    if (!isGuest)
+                      IconButton(
+                        tooltip: 'Delete entry (Google Authenticator)',
+                        icon: const Icon(Icons.delete_outline, size: 18),
+                        onPressed: () => showVerifyTotpDeleteDialog(
+                          context,
+                          ref,
+                          entityType: 'staff_txn',
+                          entryId: t.id,
+                          entryTitle: t.title,
+                          amountText: t.amount.format(),
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),

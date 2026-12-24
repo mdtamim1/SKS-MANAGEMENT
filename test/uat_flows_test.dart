@@ -54,7 +54,16 @@ void main() {
     expect(mobileMain.contains('AdminControlCenter'), isFalse);
     expect(mobileRouter.contains('/admin/'), isFalse);
     expect(mobileRouter.contains('AdminControlCenter'), isFalse);
-    expect(mobileRouter.contains('UnifiedMainShell'), isTrue);
+    // Android uses its own premium shell; the web keeps UnifiedMainShell.
+    expect(mobileRouter.contains('MobileMainShell'), isTrue);
+    expect(mobileRouter.contains('MobileLoginScreen'), isTrue);
+    expect(mobileRouter.contains('MobileSplashScreen'), isTrue);
+    final webRouter = File('lib/core/routing/web_router.dart').readAsStringSync();
+    expect(webRouter.contains('UnifiedMainShell'), isTrue);
+    expect(webRouter.contains('LoginScreen'), isTrue);
+    expect(webRouter.contains('MobileMainShell'), isFalse);
+    expect(webRouter.contains('MobileLoginScreen'), isFalse);
+    expect(webRouter.contains('MobileSplashScreen'), isFalse);
   });
 
   testWidgets('OwnerOverview, WorkIncome, Expenses Matrix, Approvals, and Inbox render cleanly', (tester) async {

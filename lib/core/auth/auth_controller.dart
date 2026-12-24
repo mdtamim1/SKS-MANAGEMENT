@@ -75,6 +75,12 @@ class AuthController extends Notifier<SksAuthState> {
     _applyState(next);
   }
 
+  Future<void> enterGuestMode() async {
+    state = const AuthLoading();
+    final next = await _repo.enterGuestMode();
+    _applyState(next);
+  }
+
   Future<void> signInUnified({
     required String email,
     required String password,
@@ -178,6 +184,8 @@ class AuthController extends Notifier<SksAuthState> {
           );
         },
       );
+    } else if (next is AuthGuest) {
+      ref.read(syncStatusProvider.notifier).setStatus(SyncHealth.liveSynced);
     } else {
       ref.read(syncStatusProvider.notifier).setStatus(SyncHealth.offline);
     }
@@ -204,11 +212,16 @@ final authControllerProvider = NotifierProvider<AuthController, SksAuthState>(
   AuthController.new,
 );
 
+final isReadOnlyGuestProvider = Provider<bool>(
+  (ref) => ref.watch(authControllerProvider) is AuthGuest,
+);
+
 final activeSessionKeyProvider = Provider<String?>((ref) {
   final auth = ref.watch(authControllerProvider);
   return switch (auth) {
     AuthAuthenticated(:final profile, :final session) =>
       '${profile.id}:${session.id}',
+    AuthGuest() => 'guest',
     _ => null,
   };
 });

@@ -291,6 +291,32 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               label: Text(l10n.signInAction),
                             ),
                             const SizedBox(height: 10),
+                            OutlinedButton.icon(
+                              key: const Key('view_as_guest_button'),
+                              onPressed: isLoading
+                                  ? null
+                                  : () => ref
+                                      .read(authControllerProvider.notifier)
+                                      .enterGuestMode(),
+                              icon: const Icon(Icons.visibility_outlined, size: 18),
+                              label: Text(
+                                Localizations.localeOf(context).languageCode == 'bn'
+                                    ? 'গেস্ট হিসেবে দেখুন (শুধু ভিউ)'
+                                    : 'View as Guest (Read-Only)',
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              Localizations.localeOf(context).languageCode == 'bn'
+                                  ? 'গেস্ট মোডে সব তথ্য দেখতে পারবেন, কিন্তু কোনো এডিট বা লেনদেন করা যাবে না'
+                                  : 'Guest can view all panels • Editing, adding & deleting disabled',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: p.textMuted,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
                             Wrap(
                               spacing: 8,
                               runSpacing: 4,

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/auth/auth_controller.dart';
 import '../../../../core/money/money.dart';
 import '../../../../core/theme/sks_tokens.dart';
 import '../../../ledger/data/csv_export_stub.dart'
@@ -159,6 +160,7 @@ class _MonthlyAuditViewState extends ConsumerState<MonthlyAuditView> {
   @override
   Widget build(BuildContext context) {
     final p = SksPalette.of(context);
+    final isGuest = ref.watch(isReadOnlyGuestProvider);
     final selectedMonth = ref.watch(auditMonthProvider);
     final auditAsync = ref.watch(monthlyAuditProvider);
     final report = auditAsync.asData?.value;
@@ -255,31 +257,62 @@ class _MonthlyAuditViewState extends ConsumerState<MonthlyAuditView> {
                     ),
                 ],
               ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: _backingUp ? null : _exportFullJsonBackup,
-                    icon: const Icon(Icons.download_outlined, size: 17),
-                    label: Text(_backingUp ? 'Exporting...' : 'Backup JSON'),
+              if (!isGuest)
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: _backingUp ? null : _exportFullJsonBackup,
+                      icon: const Icon(Icons.download_outlined, size: 17),
+                      label: Text(_backingUp ? 'Exporting...' : 'Backup JSON'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: (report == null || _printing)
+                          ? null
+                          : () => _downloadColorPdf(report),
+                      icon: const Icon(Icons.picture_as_pdf_outlined, size: 17),
+                      label: const Text('Save Color PDF'),
+                    ),
+                    FilledButton.icon(
+                      onPressed: (report == null || _printing)
+                          ? null
+                          : () => _printColor(report),
+                      icon: const Icon(Icons.print_outlined, size: 17),
+                      label: Text(_printing ? 'Preparing...' : 'Color Print'),
+                    ),
+                  ],
+                )
+              else
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
                   ),
-                  OutlinedButton.icon(
-                    onPressed: (report == null || _printing)
-                        ? null
-                        : () => _downloadColorPdf(report),
-                    icon: const Icon(Icons.picture_as_pdf_outlined, size: 17),
-                    label: const Text('Save Color PDF'),
+                  decoration: BoxDecoration(
+                    color: p.warningBg,
+                    borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
+                    border: Border.all(
+                      color: p.warning.withValues(alpha: 0.45),
+                    ),
                   ),
-                  FilledButton.icon(
-                    onPressed: (report == null || _printing)
-                        ? null
-                        : () => _printColor(report),
-                    icon: const Icon(Icons.print_outlined, size: 17),
-                    label: Text(_printing ? 'Preparing...' : 'Color Print'),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.visibility_outlined,
+                          size: 14, color: p.warning),
+                      const SizedBox(width: 6),
+                      Text(
+                        'GUEST • READ-ONLY AUDIT',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: p.warning,
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
             ],
           ),
         ),
@@ -309,11 +342,13 @@ class _MonthlyAuditViewState extends ConsumerState<MonthlyAuditView> {
                   _AuditBillsSection(items: report.billsExpenses),
                   const SizedBox(height: 16),
                   _AuditOwnersSection(owners: report.owners),
-                  const SizedBox(height: 16),
-                  _AuditBackupSection(
-                    backingUp: _backingUp,
-                    onBackup: _exportFullJsonBackup,
-                  ),
+                  if (!isGuest) ...[
+                    const SizedBox(height: 16),
+                    _AuditBackupSection(
+                      backingUp: _backingUp,
+                      onBackup: _exportFullJsonBackup,
+                    ),
+                  ],
                 ],
               ),
             ),

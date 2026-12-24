@@ -164,6 +164,10 @@ final class AuthDisplaced extends SksAuthState {
   final DisplacementInfo info;
 }
 
+final class AuthGuest extends SksAuthState {
+  const AuthGuest();
+}
+
 final class AuthAuthenticated extends SksAuthState {
   const AuthAuthenticated({
     required this.profile,

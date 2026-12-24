@@ -32,7 +32,7 @@ final webRouterProvider = Provider<GoRouter>((ref) {
         AuthWrongPortal() => loc == '/wrong-portal' ? null : '/wrong-portal',
         AuthDisplaced() => loc == '/displaced' ? null : '/displaced',
         AuthMfaRequired() => loc == '/mfa' ? null : '/mfa',
-        AuthAuthenticated() => loc == '/' ? null : '/',
+        AuthAuthenticated() || AuthGuest() => loc == '/' ? null : '/',
       };
     },
     routes: [
@@ -94,8 +94,14 @@ final webRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/',
         builder: (context, state) {
-          final auth = ref.watch(authControllerProvider) as AuthAuthenticated;
-          return UnifiedMainShell(auth: auth);
+          final auth = ref.watch(authControllerProvider);
+          if (auth is AuthGuest) {
+            return const UnifiedMainShell(auth: null);
+          }
+          if (auth is AuthAuthenticated) {
+            return UnifiedMainShell(auth: auth);
+          }
+          return const SizedBox.shrink();
         },
       ),
     ],

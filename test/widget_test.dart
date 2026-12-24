@@ -12,6 +12,11 @@ import 'package:sks_management/shared/widgets/portal_guard_screens.dart';
 class _FakeSignedOutAuth extends AuthController {
   @override
   SksAuthState build() => const AuthSignedOut();
+
+  @override
+  Future<void> enterGuestMode() async {
+    state = const AuthGuest();
+  }
 }
 
 Widget _wrapTest(Widget child, {ThemeData? theme}) {
@@ -46,9 +51,18 @@ void main() {
     expect(find.text('Password'), findsOneWidget);
     expect(find.text('Sign In'), findsNWidgets(2));
     expect(find.text('Single-Operator Control • Google Auth 2FA'), findsOneWidget);
+    expect(find.byKey(const Key('view_as_guest_button')), findsOneWidget);
+    expect(find.text('View as Guest (Read-Only)'), findsOneWidget);
     expect(find.text('Sign Up'), findsNothing);
     expect(find.text('Owner Portal'), findsNothing);
     expect(find.text('Super Admin Control Center'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('view_as_guest_button')));
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(LoginScreen)),
+    );
+    expect(container.read(authControllerProvider), isA<AuthGuest>());
   });
 
   testWidgets('Desktop LoginScreen toggles EN/বাংলা smoothly without overflow', (tester) async {

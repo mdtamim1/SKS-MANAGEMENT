@@ -9,9 +9,11 @@ class DeviceFingerprintService {
 
   static const _storageKey = 'sks_installation_fingerprint_v1';
   static const _selectedPortalKey = 'sks_selected_portal_v1';
+  static const _guestModeKey = 'sks_guest_mode_v1';
 
   final FlutterSecureStorage _storage;
   String? _inMemoryFallback;
+  bool _guestFallback = false;
 
   Future<String> getOrCreateFingerprint() async {
     if (_inMemoryFallback != null) return _inMemoryFallback!;
@@ -50,6 +52,27 @@ class DeviceFingerprintService {
       await _storage.delete(key: _selectedPortalKey);
     } catch (_) {}
   }
+
+  Future<void> saveGuestMode(bool enabled) async {
+    _guestFallback = enabled;
+    try {
+      if (enabled) {
+        await _storage.write(key: _guestModeKey, value: 'true');
+      } else {
+        await _storage.delete(key: _guestModeKey);
+      }
+    } catch (_) {}
+  }
+
+  Future<bool> readGuestMode() async {
+    try {
+      final raw = await _storage.read(key: _guestModeKey);
+      if (raw != null) return raw == 'true';
+    } catch (_) {}
+    return _guestFallback;
+  }
+
+  Future<void> clearGuestMode() async => saveGuestMode(false);
 
   String deviceLabel() {
     if (kIsWeb) return 'Web Desktop Browser';

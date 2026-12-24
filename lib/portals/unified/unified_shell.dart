@@ -19,7 +19,7 @@ import '../../shared/widgets/sync_status_pill.dart';
 class UnifiedMainShell extends ConsumerStatefulWidget {
   const UnifiedMainShell({super.key, required this.auth});
 
-  final AuthAuthenticated auth;
+  final AuthAuthenticated? auth;
 
   @override
   ConsumerState<UnifiedMainShell> createState() => _UnifiedMainShellState();
@@ -29,13 +29,19 @@ class _UnifiedMainShellState extends ConsumerState<UnifiedMainShell> {
   // 0: Dashboard, 1: Owner, 2: Manager, 3: Staff, 4: Work's, 5: Bill & Expenses, 6: Monthly Audit
   int _selectedIdx = 0;
 
+  bool get _isGuest =>
+      widget.auth == null || ref.read(isReadOnlyGuestProvider);
+
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _runAuto1stPayroll());
+    if (widget.auth != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _runAuto1stPayroll());
+    }
   }
 
   Future<void> _runAuto1stPayroll() async {
+    if (_isGuest) return;
     try {
       final count = await ref
           .read(unifiedRepositoryProvider)
@@ -306,7 +312,7 @@ class _UnifiedMainShellState extends ConsumerState<UnifiedMainShell> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    widget.auth.profile.fullName,
+                    widget.auth?.profile.fullName ?? 'Guest Viewer',
                     style: const TextStyle(
                       color: Color(0xFFFFFFFF),
                       fontSize: 12.5,
@@ -314,7 +320,9 @@ class _UnifiedMainShellState extends ConsumerState<UnifiedMainShell> {
                     ),
                   ),
                   Text(
-                    '${widget.auth.profile.email} • ${widget.auth.session.slot.dbValue} • 2FA',
+                    widget.auth != null
+                        ? '${widget.auth!.profile.email} • ${widget.auth!.session.slot.dbValue} • 2FA'
+                        : 'Read-only access • View only',
                     style: const TextStyle(
                       color: SksColors.textSecondaryDark,
                       fontSize: 11,
@@ -423,6 +431,25 @@ class _UnifiedMainShellState extends ConsumerState<UnifiedMainShell> {
                   ),
             ),
           ),
+          if (widget.auth == null || ref.watch(isReadOnlyGuestProvider)) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              margin: const EdgeInsets.only(right: 8),
+              decoration: BoxDecoration(
+                color: p.warningBg,
+                borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
+                border: Border.all(color: p.warning.withValues(alpha: 0.45)),
+              ),
+              child: Text(
+                'GUEST • VIEW ONLY',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  color: p.warning,
+                ),
+              ),
+            ),
+          ],
           if (!compactBar) ...[
             const SyncStatusPill(),
             const SizedBox(width: 8),
@@ -456,12 +483,19 @@ class _UnifiedMainShellState extends ConsumerState<UnifiedMainShell> {
           ),
           const SizedBox(width: 6),
           IconButton(
-            tooltip: l10n.signOutAction,
+            tooltip: (widget.auth == null || ref.watch(isReadOnlyGuestProvider))
+                ? 'Exit Guest & Sign In'
+                : l10n.signOutAction,
             visualDensity:
                 compactBar ? VisualDensity.compact : VisualDensity.standard,
             onPressed: () =>
                 ref.read(authControllerProvider.notifier).signOut(),
-            icon: const Icon(Icons.logout_outlined, size: 19),
+            icon: Icon(
+              (widget.auth == null || ref.watch(isReadOnlyGuestProvider))
+                  ? Icons.login_outlined
+                  : Icons.logout_outlined,
+              size: 19,
+            ),
           ),
         ],
       ),

@@ -41,6 +41,7 @@ class AuthRepository {
     required String email,
     required String password,
   }) async {
+    await _fingerprintService.clearGuestMode();
     await _fingerprintService.savePendingPortal('unified');
     try {
       await _client.auth.signInWithPassword(
@@ -60,6 +61,7 @@ class AuthRepository {
     required String password,
     required AppRole portal,
   }) async {
+    await _fingerprintService.clearGuestMode();
     await _fingerprintService.savePendingPortal(portal.dbValue);
     try {
       await _client.auth.signInWithPassword(
@@ -128,6 +130,9 @@ class AuthRepository {
   Future<SksAuthState> restoreSession() async {
     final session = _client.auth.currentSession;
     if (session == null) {
+      if (await _fingerprintService.readGuestMode()) {
+        return const AuthGuest();
+      }
       return const AuthSignedOut();
     }
 
@@ -342,6 +347,19 @@ class AuthRepository {
     }
   }
 
+  /// Enters strictly read-only Guest View mode without signing in as an
+  /// operator or claiming a device slot.
+  Future<SksAuthState> enterGuestMode() async {
+    try {
+      if (_client.auth.currentSession != null) {
+        await _client.auth.signOut(scope: SignOutScope.local);
+      }
+    } catch (_) {}
+    await _fingerprintService.clearPendingPortal();
+    await _fingerprintService.saveGuestMode(true);
+    return const AuthGuest();
+  }
+
   Future<void> signOutLocal({String? deviceSessionId}) async {
     try {
       if (deviceSessionId != null) {
@@ -352,7 +370,12 @@ class AuthRepository {
       }
     } catch (_) {}
     await _fingerprintService.clearPendingPortal();
-    await _client.auth.signOut(scope: SignOutScope.local);
+    await _fingerprintService.clearGuestMode();
+    try {
+      if (_client.auth.currentSession != null) {
+        await _client.auth.signOut(scope: SignOutScope.local);
+      }
+    } catch (_) {}
   }
 
   Future<void> sendPasswordReset(String email) async {

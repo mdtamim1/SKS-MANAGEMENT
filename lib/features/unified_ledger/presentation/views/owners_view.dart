@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/auth/auth_controller.dart';
 import '../../../../core/money/money.dart';
 import '../../../../core/theme/sks_tokens.dart';
 import '../../domain/unified_models.dart';
@@ -22,6 +23,7 @@ class _OwnersViewState extends ConsumerState<OwnersView> {
   @override
   Widget build(BuildContext context) {
     final p = SksPalette.of(context);
+    final isGuest = ref.watch(isReadOnlyGuestProvider);
     final ownersAsync = ref.watch(ownerSummariesProvider);
     final owners = ownersAsync.asData?.value ?? const <OwnerLedgerSummary>[];
     final activeOwners = owners.where((o) => o.isActive).toList();
@@ -111,11 +113,12 @@ class _OwnersViewState extends ConsumerState<OwnersView> {
                       if (v != null) setState(() => _statusFilter = v);
                     },
                   ),
-                  FilledButton.icon(
-                    onPressed: () => showAddOwnerDialog(context, ref),
-                    icon: const Icon(Icons.add, size: 17),
-                    label: const Text('Add Owner'),
-                  ),
+                  if (!isGuest)
+                    FilledButton.icon(
+                      onPressed: () => showAddOwnerDialog(context, ref),
+                      icon: const Icon(Icons.add, size: 17),
+                      label: const Text('Add Owner'),
+                    ),
                 ],
               ),
             ],
@@ -147,11 +150,13 @@ class _OwnersViewState extends ConsumerState<OwnersView> {
                           const SizedBox(height: 4),
                           Text(
                             owners.isEmpty
-                                ? 'Tap "Add Owner" to add an owner ledger and track their balance.'
+                                ? (isGuest
+                                    ? 'No Owner Ledgers Yet'
+                                    : 'Tap "Add Owner" to add an owner ledger and track their balance.')
                                 : 'Adjust the status filter to view all owner profiles.',
                             textAlign: TextAlign.center,
                           ),
-                          if (owners.isEmpty) ...[
+                          if (owners.isEmpty && !isGuest) ...[
                             const SizedBox(height: 14),
                             FilledButton.icon(
                               onPressed: () => showAddOwnerDialog(context, ref),
@@ -417,7 +422,7 @@ class _OwnerCard extends StatelessWidget {
                           style: TextStyle(fontSize: 12, color: p.textMuted)),
                     const SizedBox(height: 4),
                     Text(
-                      'Deposit: ${owner.deposited.format()} • Spend/Draw: ${owner.withdrawn.format()}${owner.totalCompanyWithdrawnPaisa > 0 ? ' • Co. Box Draw: ${owner.companyWithdrawn.format()}' : ''} • Prev: ${owner.previousNet.format(showPlusSign: true)}',
+                      'Given (Deposit): ${owner.deposited.format()} • Taken (Withdraw): ${owner.lifetimeWithdrawn.format()}${owner.totalDirectSpendPaisa > 0 ? ' • Co. Spend: ${owner.directSpend.format()}' : ''} • Prev: ${owner.previousNet.format(showPlusSign: true)}',
                       style: TextStyle(
                         fontSize: 11.5,
                         color: p.textSecondary,
@@ -487,6 +492,7 @@ class _FloatingOwnerDropdown extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = SksPalette.of(context);
+    final isGuest = ref.watch(isReadOnlyGuestProvider);
     final pos = owner.currentBalancePaisa >= 0;
     final statusColor = owner.isActive ? p.positive : p.warning;
 
@@ -556,6 +562,8 @@ class _FloatingOwnerDropdown extends ConsumerWidget {
               ],
             ),
             const Divider(height: 16),
+            _OwnerLifetimeSummaryCards(owner: owner),
+            const SizedBox(height: 12),
             LayoutBuilder(
               builder: (ctx, c) {
                 final itemW = c.maxWidth >= 620
@@ -570,11 +578,20 @@ class _FloatingOwnerDropdown extends ConsumerWidget {
                     Money(owner.openingBalancePaisa).format(showPlusSign: true),
                     null,
                   ),
-                  ('Total Deposited', owner.deposited.format(), p.positive),
-                  ('Spend / Owner Draw', owner.withdrawn.format(), p.warning),
+                  ('Total Deposited (Given)', owner.deposited.format(), p.positive),
+                  (
+                    'Owner Bal Withdrawals',
+                    owner.ownerBalanceWithdrawn.format(),
+                    p.warning,
+                  ),
                   (
                     'Company Box Withdrawals',
                     owner.companyWithdrawn.format(),
+                    p.warning,
+                  ),
+                  (
+                    'Direct Company Spend',
+                    owner.directSpend.format(),
                     null,
                   ),
                   (
@@ -660,43 +677,45 @@ class _FloatingOwnerDropdown extends ConsumerWidget {
                     icon: const Icon(Icons.receipt_long_outlined, size: 15),
                     label: const Text('Transactions & Khata'),
                   ),
-                OutlinedButton.icon(
-                  onPressed: () => showEditOwnerProfileDialog(
-                    context,
-                    ref,
-                    owner: owner,
+                if (!isGuest) ...[
+                  OutlinedButton.icon(
+                    onPressed: () => showEditOwnerProfileDialog(
+                      context,
+                      ref,
+                      owner: owner,
+                    ),
+                    icon: const Icon(Icons.edit_outlined, size: 15),
+                    label: const Text('Edit Info'),
                   ),
-                  icon: const Icon(Icons.edit_outlined, size: 15),
-                  label: const Text('Edit Info'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () =>
-                      _confirmToggleOwnerActive(context, ref, owner),
-                  icon: Icon(
-                    owner.isActive
-                        ? Icons.pause_circle_outline
-                        : Icons.play_circle_outline,
-                    size: 15,
+                  OutlinedButton.icon(
+                    onPressed: () =>
+                        _confirmToggleOwnerActive(context, ref, owner),
+                    icon: Icon(
+                      owner.isActive
+                          ? Icons.pause_circle_outline
+                          : Icons.play_circle_outline,
+                      size: 15,
+                    ),
+                    label: Text(owner.isActive ? 'Deactivate' : 'Reactivate'),
                   ),
-                  label: Text(owner.isActive ? 'Deactivate' : 'Reactivate'),
-                ),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: p.negative,
-                    side: BorderSide(color: p.negative.withValues(alpha: 0.5)),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: p.negative,
+                      side: BorderSide(color: p.negative.withValues(alpha: 0.5)),
+                    ),
+                    onPressed: () => showVerifyTotpDeleteDialog(
+                      context,
+                      ref,
+                      entityType: 'owner_person',
+                      entryId: owner.id,
+                      entryTitle: '${owner.name} (Owner)',
+                      amountText:
+                          'Balance: ${owner.currentBalance.format(showPlusSign: true)} • Deposited: ${owner.deposited.format()}',
+                    ),
+                    icon: const Icon(Icons.delete_outline, size: 15),
+                    label: const Text('Delete (2FA)'),
                   ),
-                  onPressed: () => showVerifyTotpDeleteDialog(
-                    context,
-                    ref,
-                    entityType: 'owner_person',
-                    entryId: owner.id,
-                    entryTitle: '${owner.name} (Owner)',
-                    amountText:
-                        'Balance: ${owner.currentBalance.format(showPlusSign: true)} • Deposited: ${owner.deposited.format()}',
-                  ),
-                  icon: const Icon(Icons.delete_outline, size: 15),
-                  label: const Text('Delete (2FA)'),
-                ),
+                ],
               ],
             ),
           ],
@@ -720,6 +739,7 @@ class _OwnerKhataPanel extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = SksPalette.of(context);
+    final isGuest = ref.watch(isReadOnlyGuestProvider);
     final txnsAsync = ref.watch(ownerTxnsProvider(owner.id));
     final txns = txnsAsync.asData?.value ?? const <OwnerTxn>[];
 
@@ -764,92 +784,120 @@ class _OwnerKhataPanel extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: p.positive,
-                foregroundColor: const Color(0xFFFFFFFF),
+        _OwnerLifetimeSummaryCards(owner: owner),
+        const SizedBox(height: 12),
+        if (!isGuest)
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: p.positive,
+                  foregroundColor: const Color(0xFFFFFFFF),
+                ),
+                onPressed: () => showOwnerTxnDialog(
+                  context,
+                  ref,
+                  owner: owner,
+                  initialType: 'deposit',
+                ),
+                icon: const Icon(Icons.add_circle_outline, size: 16),
+                label: const Text('+ Deposit'),
               ),
-              onPressed: () => showOwnerTxnDialog(
-                context,
-                ref,
-                owner: owner,
-                initialType: 'deposit',
+              OutlinedButton.icon(
+                onPressed: () => showOwnerTxnDialog(
+                  context,
+                  ref,
+                  owner: owner,
+                  initialType: 'withdraw',
+                ),
+                icon: const Icon(Icons.remove_circle_outline, size: 16),
+                label: const Text('− Withdraw'),
               ),
-              icon: const Icon(Icons.add_circle_outline, size: 16),
-              label: const Text('+ Deposit'),
+              OutlinedButton.icon(
+                onPressed: () => showOwnerTransferDialog(
+                  context,
+                  ref,
+                  fromOwner: owner,
+                  allOwners: allOwners,
+                ),
+                icon: const Icon(Icons.swap_horiz_outlined, size: 16),
+                label: const Text('Transfer'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => showOwnerTxnDialog(
+                  context,
+                  ref,
+                  owner: owner,
+                  initialType: 'previous_receivable',
+                ),
+                icon: const Icon(Icons.history_outlined, size: 16),
+                label: const Text('+ Previous Due'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => showEditOwnerProfileDialog(
+                  context,
+                  ref,
+                  owner: owner,
+                ),
+                icon: const Icon(Icons.edit_outlined, size: 16),
+                label: const Text('Edit Info'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => _confirmToggleOwnerActive(context, ref, owner),
+                icon: Icon(
+                  owner.isActive
+                      ? Icons.pause_circle_outline
+                      : Icons.play_circle_outline,
+                  size: 16,
+                ),
+                label: Text(owner.isActive ? 'Deactivate' : 'Reactivate'),
+              ),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: p.negative,
+                  side: BorderSide(color: p.negative.withValues(alpha: 0.5)),
+                ),
+                onPressed: () => showVerifyTotpDeleteDialog(
+                  context,
+                  ref,
+                  entityType: 'owner_person',
+                  entryId: owner.id,
+                  entryTitle: '${owner.name} (Owner)',
+                  amountText:
+                      'Balance: ${owner.currentBalance.format(showPlusSign: true)} • Deposited: ${owner.deposited.format()}',
+                ),
+                icon: const Icon(Icons.delete_outline, size: 16),
+                label: const Text('Delete'),
+              ),
+            ],
+          )
+        else
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: p.warningBg,
+              borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
+              border: Border.all(color: p.warning.withValues(alpha: 0.4)),
             ),
-            OutlinedButton.icon(
-              onPressed: () => showOwnerTxnDialog(
-                context,
-                ref,
-                owner: owner,
-                initialType: 'withdraw',
-              ),
-              icon: const Icon(Icons.remove_circle_outline, size: 16),
-              label: const Text('− Withdraw'),
+            child: Row(
+              children: [
+                Icon(Icons.visibility_outlined, size: 15, color: p.warning),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Read-Only Guest View • Transactions & edits disabled',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: p.warning,
+                    ),
+                  ),
+                ),
+              ],
             ),
-            OutlinedButton.icon(
-              onPressed: () => showOwnerTransferDialog(
-                context,
-                ref,
-                fromOwner: owner,
-                allOwners: allOwners,
-              ),
-              icon: const Icon(Icons.swap_horiz_outlined, size: 16),
-              label: const Text('Transfer'),
-            ),
-            OutlinedButton.icon(
-              onPressed: () => showOwnerTxnDialog(
-                context,
-                ref,
-                owner: owner,
-                initialType: 'previous_receivable',
-              ),
-              icon: const Icon(Icons.history_outlined, size: 16),
-              label: const Text('+ Previous Due'),
-            ),
-            OutlinedButton.icon(
-              onPressed: () => showEditOwnerProfileDialog(
-                context,
-                ref,
-                owner: owner,
-              ),
-              icon: const Icon(Icons.edit_outlined, size: 16),
-              label: const Text('Edit Info'),
-            ),
-            OutlinedButton.icon(
-              onPressed: () => _confirmToggleOwnerActive(context, ref, owner),
-              icon: Icon(
-                owner.isActive
-                    ? Icons.pause_circle_outline
-                    : Icons.play_circle_outline,
-                size: 16,
-              ),
-              label: Text(owner.isActive ? 'Deactivate' : 'Reactivate'),
-            ),
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: p.negative,
-                side: BorderSide(color: p.negative.withValues(alpha: 0.5)),
-              ),
-              onPressed: () => showVerifyTotpDeleteDialog(
-                context,
-                ref,
-                entityType: 'owner_person',
-                entryId: owner.id,
-                entryTitle: '${owner.name} (Owner)',
-                amountText:
-                    'Balance: ${owner.currentBalance.format(showPlusSign: true)} • Deposited: ${owner.deposited.format()}',
-              ),
-              icon: const Icon(Icons.delete_outline, size: 16),
-              label: const Text('Delete'),
-            ),
-          ],
-        ),
+          ),
         const SizedBox(height: 16),
         Text(
           'TRANSACTION HISTORY (${txns.length})',
@@ -888,23 +936,142 @@ class _OwnerKhataPanel extends ConsumerWidget {
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
-                    IconButton(
-                      tooltip: 'Delete entry (Google Authenticator)',
-                      icon: const Icon(Icons.delete_outline, size: 18),
-                      onPressed: () => showVerifyTotpDeleteDialog(
-                        context,
-                        ref,
-                        entityType: 'owner_txn',
-                        entryId: t.id,
-                        entryTitle: t.title,
-                        amountText: t.amount.format(),
+                    if (!isGuest)
+                      IconButton(
+                        tooltip: 'Delete entry (Google Authenticator)',
+                        icon: const Icon(Icons.delete_outline, size: 18),
+                        onPressed: () => showVerifyTotpDeleteDialog(
+                          context,
+                          ref,
+                          entityType: 'owner_txn',
+                          entryId: t.id,
+                          entryTitle: t.title,
+                          amountText: t.amount.format(),
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
             ),
       ],
+    );
+  }
+}
+
+class _OwnerLifetimeSummaryCards extends StatelessWidget {
+  const _OwnerLifetimeSummaryCards({required this.owner});
+
+  final OwnerLedgerSummary owner;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = SksPalette.of(context);
+
+    Widget statCard({
+      required String title,
+      required String value,
+      required String subtitle,
+      required Color fg,
+      required Color bg,
+      required IconData icon,
+    }) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(SksSpacing.radiusMd),
+          border: Border.all(color: fg.withValues(alpha: 0.4)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 14, color: fg),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.5,
+                      color: fg,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                color: fg,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              subtitle,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10.5,
+                color: p.textSecondary,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final givenCard = statCard(
+      title: 'LIFETIME GIVEN (DEPOSITED)',
+      value: owner.deposited.format(),
+      subtitle: owner.totalTransferInPaisa > 0
+          ? 'Capital deposits • Trans In: ${Money(owner.totalTransferInPaisa).format()}'
+          : 'Total cash deposited all-time',
+      fg: p.positive,
+      bg: p.positiveBg,
+      icon: Icons.south_west_rounded,
+    );
+
+    final takenCard = statCard(
+      title: 'LIFETIME TAKEN (WITHDRAWN)',
+      value: owner.lifetimeWithdrawn.format(),
+      subtitle:
+          'Own Bal: ${owner.ownerBalanceWithdrawn.format()} • Co. Box: ${owner.companyWithdrawn.format()}',
+      fg: p.negative,
+      bg: p.negativeBg,
+      icon: Icons.north_east_rounded,
+    );
+
+    return LayoutBuilder(
+      builder: (context, c) {
+        if (c.maxWidth >= 320) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: givenCard),
+              const SizedBox(width: 10),
+              Expanded(child: takenCard),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            givenCard,
+            const SizedBox(height: 8),
+            takenCard,
+          ],
+        );
+      },
     );
   }
 }

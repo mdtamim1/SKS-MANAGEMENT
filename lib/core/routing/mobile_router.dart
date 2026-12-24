@@ -2,12 +2,35 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../portals/auth/login_screen.dart';
-import '../../portals/unified/unified_shell.dart';
+import '../../portals/mobile/mobile_login_screen.dart';
+import '../../portals/mobile/mobile_shell.dart';
+import '../../portals/mobile/mobile_splash.dart';
 import '../../shared/widgets/portal_guard_screens.dart';
-import '../../shared/widgets/sks_logo.dart';
 import '../auth/auth_controller.dart';
 import '../auth/auth_models.dart';
+
+/// Smooth premium fade + subtle zoom between top-level mobile screens.
+CustomTransitionPage<void> _premiumPage(GoRouterState state, Widget child) {
+  return CustomTransitionPage<void>(
+    key: state.pageKey,
+    transitionDuration: const Duration(milliseconds: 450),
+    reverseTransitionDuration: const Duration(milliseconds: 250),
+    child: child,
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+      );
+      return FadeTransition(
+        opacity: curved,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 1.03, end: 1.0).animate(curved),
+          child: child,
+        ),
+      );
+    },
+  );
+}
 
 class _RouterNotifier extends ChangeNotifier {
   _RouterNotifier(Ref ref) {
@@ -32,22 +55,21 @@ final mobileRouterProvider = Provider<GoRouter>((ref) {
         AuthWrongPortal() => loc == '/wrong-portal' ? null : '/wrong-portal',
         AuthDisplaced() => loc == '/displaced' ? null : '/displaced',
         AuthMfaRequired() => loc == '/mfa' ? null : '/mfa',
-        AuthAuthenticated() => loc == '/' ? null : '/',
+        AuthAuthenticated() || AuthGuest() => loc == '/' ? null : '/',
       };
     },
     routes: [
       GoRoute(
         path: '/splash',
-        builder: (context, state) => const Scaffold(
-          body: Center(child: SksLogo(size: 56)),
-        ),
+        pageBuilder: (context, state) =>
+            _premiumPage(state, const MobileSplashScreen()),
       ),
       GoRoute(
         path: '/login',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final auth = ref.watch(authControllerProvider);
           final err = auth is AuthSignedOut ? auth.errorMessage : null;
-          return LoginScreen(errorMessage: err);
+          return _premiumPage(state, MobileLoginScreen(errorMessage: err));
         },
       ),
       GoRoute(
@@ -93,9 +115,15 @@ final mobileRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/',
-        builder: (context, state) {
-          final auth = ref.watch(authControllerProvider) as AuthAuthenticated;
-          return UnifiedMainShell(auth: auth);
+        pageBuilder: (context, state) {
+          final auth = ref.watch(authControllerProvider);
+          if (auth is AuthGuest) {
+            return _premiumPage(state, const MobileMainShell(auth: null));
+          }
+          if (auth is AuthAuthenticated) {
+            return _premiumPage(state, MobileMainShell(auth: auth));
+          }
+          return _premiumPage(state, const SizedBox.shrink());
         },
       ),
     ],

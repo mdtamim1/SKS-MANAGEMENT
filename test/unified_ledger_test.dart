@@ -39,6 +39,11 @@ class _FakeOperatorAuth extends AuthController {
   SksAuthState build() => _testAuth;
 }
 
+class _FakeGuestAuth extends AuthController {
+  @override
+  SksAuthState build() => const AuthGuest();
+}
+
 const _sampleDashboard = CompanyBoxDashboard(
   totalCashInPaisa: 1000000,
   totalCashOutPaisa: 200000,
@@ -78,9 +83,13 @@ const _sampleOwners = [
     openingBalancePaisa: 0,
     isActive: true,
     totalDepositedPaisa: 2000000,
-    totalWithdrawnPaisa: 0,
+    totalWithdrawnPaisa: 100000,
+    totalCompanyWithdrawnPaisa: 200000,
+    totalOwnerBalWithdrawnPaisa: 100000,
+    totalLifetimeWithdrawnPaisa: 300000,
+    totalDirectSpendPaisa: 50000,
     previousNetPaisa: 0,
-    currentBalancePaisa: 2000000,
+    currentBalancePaisa: 1900000,
   ),
   OwnerLedgerSummary(
     id: 'o-2',
@@ -253,10 +262,12 @@ const _sampleAudit = MonthlyAuditReport(
   ],
 );
 
-Widget _buildShellApp({ThemeData? theme}) {
+Widget _buildShellApp({ThemeData? theme, bool guest = false}) {
   return ProviderScope(
     overrides: [
-      authControllerProvider.overrideWith(_FakeOperatorAuth.new),
+      authControllerProvider.overrideWith(
+        guest ? _FakeGuestAuth.new : _FakeOperatorAuth.new,
+      ),
       unifiedRealtimeCoordinatorProvider.overrideWith((_) {}),
       companyBoxProvider.overrideWith((_) async => _sampleDashboard),
       dailyCashflowProvider.overrideWith(
@@ -309,7 +320,7 @@ Widget _buildShellApp({ThemeData? theme}) {
         AppLocalizations.delegate,
         ...GlobalMaterialLocalizations.delegates,
       ],
-      home: UnifiedMainShell(auth: _testAuth),
+      home: UnifiedMainShell(auth: guest ? null : _testAuth),
     ),
   );
 }
@@ -412,6 +423,8 @@ void main() {
       await tester.tap(find.text('Tamim').first);
       await tester.pumpAndSettle();
       expect(find.text('OWNER PROFILE DETAILS'), findsOneWidget);
+      expect(find.text('LIFETIME GIVEN (DEPOSITED)'), findsNWidgets(2));
+      expect(find.text('LIFETIME TAKEN (WITHDRAWN)'), findsNWidgets(2));
       expect(find.text('Banani, Dhaka'), findsOneWidget);
       expect(find.textContaining('Banani, Dhaka'), findsNWidgets(2));
       await tester.tap(find.text('Delete (2FA)'));
@@ -537,5 +550,68 @@ void main() {
     await tester.tap(find.text('Monthly Audit'));
     await tester.pumpAndSettle();
     expect(find.text('OVERALL MONTHLY AUDIT • DECEMBER 2026'), findsOneWidget);
+  });
+
+  testWidgets('Guest Mode enforces strict read-only across all 7 Web panels while showing Owner Lifetime Totals',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(_buildShellApp(guest: true));
+    await tester.pumpAndSettle();
+
+    expect(find.text('GUEST • VIEW ONLY'), findsOneWidget);
+    expect(find.text('Guest Viewer'), findsOneWidget);
+
+    // Owner panel: View allowed + lifetime Given/Taken visible, all edits/deletes hidden
+    await tester.tap(find.text('Owner'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add Owner'), findsNothing);
+    expect(find.text('+ Deposit'), findsNothing);
+    expect(find.text('− Withdraw'), findsNothing);
+    expect(find.text('Transfer'), findsNothing);
+    expect(find.text('Edit Info'), findsNothing);
+    expect(find.text('Read-Only Guest View • Transactions & edits disabled'), findsOneWidget);
+
+    await tester.tap(find.text('Tamim').first);
+    await tester.pumpAndSettle();
+    expect(find.text('OWNER PROFILE DETAILS'), findsOneWidget);
+    expect(find.text('LIFETIME GIVEN (DEPOSITED)'), findsNWidgets(2));
+    expect(find.text('LIFETIME TAKEN (WITHDRAWN)'), findsNWidgets(2));
+    expect(find.text('Delete (2FA)'), findsNothing);
+
+    // Staff & Manager panels: read-only
+    await tester.tap(find.text('Staff'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add Staff'), findsNothing);
+    expect(find.text('Sync 1st-of-Month'), findsNothing);
+    expect(find.text('Pay Salary'), findsNothing);
+    expect(find.text('md lemon • Editor'), findsOneWidget);
+
+    // Works panel: read-only
+    await tester.tap(find.text("Work's"));
+    await tester.pumpAndSettle();
+    expect(find.text('Add Work'), findsNothing);
+    expect(find.text('Edit Contract'), findsNothing);
+    expect(find.text('Complete'), findsNothing);
+    expect(find.text('Active Interior Job'), findsOneWidget);
+
+    // Bill & Expenses panel: read-only
+    await tester.tap(find.text('Bill & Expenses'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add Bill'), findsNothing);
+    expect(find.text('Add Expense'), findsNothing);
+    expect(find.text('Mark Paid'), findsNothing);
+    expect(find.text('Dec DESCO Bill'), findsOneWidget);
+
+    // Monthly Audit panel: view allowed, Backup/PDF/Print hidden
+    await tester.tap(find.text('Monthly Audit'));
+    await tester.pumpAndSettle();
+    expect(find.text('GUEST • READ-ONLY AUDIT'), findsOneWidget);
+    expect(find.text('OVERALL MONTHLY AUDIT • DECEMBER 2026'), findsOneWidget);
+    expect(find.text('Backup JSON'), findsNothing);
+    expect(find.text('Save Color PDF'), findsNothing);
+    expect(find.text('Color Print'), findsNothing);
+    expect(find.text('Download Full Backup (.json)'), findsNothing);
   });
 }

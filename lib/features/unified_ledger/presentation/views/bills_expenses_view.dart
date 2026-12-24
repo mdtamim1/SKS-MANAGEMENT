@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/auth/auth_controller.dart';
 import '../../../../core/money/money.dart';
 import '../../../../core/theme/sks_tokens.dart';
 import '../../domain/unified_models.dart';
@@ -20,6 +21,7 @@ class _BillsExpensesViewState extends ConsumerState<BillsExpensesView> {
   @override
   Widget build(BuildContext context) {
     final p = SksPalette.of(context);
+    final isGuest = ref.watch(isReadOnlyGuestProvider);
     final itemsAsync = ref.watch(billsExpensesProvider);
     final items = itemsAsync.asData?.value ?? const <BillExpenseRecord>[];
     final owners =
@@ -65,32 +67,33 @@ class _BillsExpensesViewState extends ConsumerState<BillsExpensesView> {
                 onSelectionChanged: (s) =>
                     setState(() => _sectorFilter = s.first),
               ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: () => showAddBillExpenseDialog(
-                      context,
-                      ref,
-                      initialSector: 'bill',
-                      owners: owners,
+              if (!isGuest)
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () => showAddBillExpenseDialog(
+                        context,
+                        ref,
+                        initialSector: 'bill',
+                        owners: owners,
+                      ),
+                      icon: const Icon(Icons.bolt_outlined, size: 16),
+                      label: const Text('Add Bill'),
                     ),
-                    icon: const Icon(Icons.bolt_outlined, size: 16),
-                    label: const Text('Add Bill'),
-                  ),
-                  FilledButton.icon(
-                    onPressed: () => showAddBillExpenseDialog(
-                      context,
-                      ref,
-                      initialSector: 'expense',
-                      owners: owners,
+                    FilledButton.icon(
+                      onPressed: () => showAddBillExpenseDialog(
+                        context,
+                        ref,
+                        initialSector: 'expense',
+                        owners: owners,
+                      ),
+                      icon: const Icon(Icons.shopping_bag_outlined, size: 16),
+                      label: const Text('Add Expense'),
                     ),
-                    icon: const Icon(Icons.shopping_bag_outlined, size: 16),
-                    label: const Text('Add Expense'),
-                  ),
-                ],
-              ),
+                  ],
+                ),
             ],
           ),
         ),
@@ -206,7 +209,7 @@ class _BillsExpensesViewState extends ConsumerState<BillsExpensesView> {
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            if (!item.isPaid) ...[
+                            if (!item.isPaid && !isGuest) ...[
                               TextButton(
                                 onPressed: () => showMarkBillPaidDialog(
                                   context,
@@ -225,18 +228,20 @@ class _BillsExpensesViewState extends ConsumerState<BillsExpensesView> {
                                 fontFeatures: [FontFeature.tabularFigures()],
                               ),
                             ),
-                            IconButton(
-                              tooltip: 'Delete entry (Google Authenticator)',
-                              icon: const Icon(Icons.delete_outline, size: 18),
-                              onPressed: () => showVerifyTotpDeleteDialog(
-                                context,
-                                ref,
-                                entityType: 'bill_expense',
-                                entryId: item.id,
-                                entryTitle: item.title,
-                                amountText: item.amount.format(),
+                            if (!isGuest)
+                              IconButton(
+                                tooltip: 'Delete entry (Google Authenticator)',
+                                icon:
+                                    const Icon(Icons.delete_outline, size: 18),
+                                onPressed: () => showVerifyTotpDeleteDialog(
+                                  context,
+                                  ref,
+                                  entityType: 'bill_expense',
+                                  entryId: item.id,
+                                  entryTitle: item.title,
+                                  amountText: item.amount.format(),
+                                ),
                               ),
-                            ),
                           ],
                         ),
                       ),

@@ -192,6 +192,9 @@ class OwnerLedgerSummary {
     this.totalCompanyWithdrawnPaisa = 0,
     this.totalTransferInPaisa = 0,
     this.totalTransferOutPaisa = 0,
+    this.totalOwnerBalWithdrawnPaisa = 0,
+    this.totalLifetimeWithdrawnPaisa = 0,
+    this.totalDirectSpendPaisa = 0,
     this.phone,
     this.address,
     this.notes,
@@ -213,12 +216,18 @@ class OwnerLedgerSummary {
   final int totalCompanyWithdrawnPaisa;
   final int totalTransferInPaisa;
   final int totalTransferOutPaisa;
+  final int totalOwnerBalWithdrawnPaisa;
+  final int totalLifetimeWithdrawnPaisa;
+  final int totalDirectSpendPaisa;
 
   bool get isDeleted => deletedAt != null;
   Money get currentBalance => Money(currentBalancePaisa);
   Money get deposited => Money(totalDepositedPaisa);
   Money get withdrawn => Money(totalWithdrawnPaisa);
   Money get companyWithdrawn => Money(totalCompanyWithdrawnPaisa);
+  Money get ownerBalanceWithdrawn => Money(totalOwnerBalWithdrawnPaisa);
+  Money get lifetimeWithdrawn => Money(totalLifetimeWithdrawnPaisa);
+  Money get directSpend => Money(totalDirectSpendPaisa);
   Money get previousNet => Money(previousNetPaisa);
 
   factory OwnerLedgerSummary.fromJson(Map<String, dynamic> j) =>
@@ -241,6 +250,13 @@ class OwnerLedgerSummary {
             (j['total_transfer_in_paisa'] as num?)?.toInt() ?? 0,
         totalTransferOutPaisa:
             (j['total_transfer_out_paisa'] as num?)?.toInt() ?? 0,
+        totalOwnerBalWithdrawnPaisa:
+            (j['total_owner_bal_withdrawn_paisa'] as num?)?.toInt() ?? 0,
+        totalLifetimeWithdrawnPaisa:
+            (j['total_lifetime_withdrawn_paisa'] as num?)?.toInt() ??
+                ((j['total_company_withdrawn_paisa'] as num?)?.toInt() ?? 0),
+        totalDirectSpendPaisa:
+            (j['total_direct_spend_paisa'] as num?)?.toInt() ?? 0,
       );
 }
 

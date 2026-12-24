@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/auth/auth_controller.dart';
 import '../../../../core/money/money.dart';
 import '../../../../core/theme/sks_tokens.dart';
 import '../../domain/unified_models.dart';
@@ -28,6 +29,7 @@ class _WorksLedgerViewState extends ConsumerState<WorksLedgerView> {
   @override
   Widget build(BuildContext context) {
     final p = SksPalette.of(context);
+    final isGuest = ref.watch(isReadOnlyGuestProvider);
     final worksAsync = ref.watch(worksSummariesProvider);
     final allWorks = worksAsync.asData?.value ?? const <WorkLedgerSummary>[];
     final owners =
@@ -107,12 +109,13 @@ class _WorksLedgerViewState extends ConsumerState<WorksLedgerView> {
                   ),
                 ],
               ),
-              FilledButton.icon(
-                onPressed: () =>
-                    showCreateWorkDialog(context, ref, owners: owners),
-                icon: const Icon(Icons.add, size: 17),
-                label: const Text('Add Work'),
-              ),
+              if (!isGuest)
+                FilledButton.icon(
+                  onPressed: () =>
+                      showCreateWorkDialog(context, ref, owners: owners),
+                  icon: const Icon(Icons.add, size: 17),
+                  label: const Text('Add Work'),
+                ),
             ],
           ),
         ),
@@ -168,16 +171,18 @@ class _WorksLedgerViewState extends ConsumerState<WorksLedgerView> {
                             'Enter a contract amount, optional client advance, and expenses to auto-calculate net profit.',
                             textAlign: TextAlign.center,
                           ),
-                          const SizedBox(height: 14),
-                          FilledButton.icon(
-                            onPressed: () => showCreateWorkDialog(
-                              context,
-                              ref,
-                              owners: owners,
+                          if (!isGuest) ...[
+                            const SizedBox(height: 14),
+                            FilledButton.icon(
+                              onPressed: () => showCreateWorkDialog(
+                                context,
+                                ref,
+                                owners: owners,
+                              ),
+                              icon: const Icon(Icons.add, size: 17),
+                              label: const Text('Add First Work'),
                             ),
-                            icon: const Icon(Icons.add, size: 17),
-                            label: const Text('Add First Work'),
-                          ),
+                          ],
                         ],
                       ),
                     ),
@@ -334,6 +339,7 @@ class _WorkBiteTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = SksPalette.of(context);
+    final isGuest = ref.watch(isReadOnlyGuestProvider);
     final profitPos = work.netProfitPaisa >= 0;
 
     return Card(
@@ -409,22 +415,25 @@ class _WorkBiteTile extends ConsumerWidget {
                       ],
                     ),
                   ),
-                  const SizedBox(width: 4),
-                  IconButton(
-                    tooltip: 'Delete work (Google Authenticator)',
-                    visualDensity: VisualDensity.compact,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
-                    icon: Icon(Icons.delete_outline, size: 18, color: p.negative),
-                    onPressed: () => showVerifyTotpDeleteDialog(
-                      context,
-                      ref,
-                      entityType: 'work',
-                      entryId: work.id,
-                      entryTitle: '${work.workCode} • ${work.title}',
-                      amountText: work.contractAmount.format(),
+                  if (!isGuest) ...[
+                    const SizedBox(width: 4),
+                    IconButton(
+                      tooltip: 'Delete work (Google Authenticator)',
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                      icon:
+                          Icon(Icons.delete_outline, size: 18, color: p.negative),
+                      onPressed: () => showVerifyTotpDeleteDialog(
+                        context,
+                        ref,
+                        entityType: 'work',
+                        entryId: work.id,
+                        entryTitle: '${work.workCode} • ${work.title}',
+                        amountText: work.contractAmount.format(),
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
               if (work.clientName != null ||
@@ -585,7 +594,7 @@ class _WorkBiteTile extends ConsumerWidget {
                     ),
                   ],
                 )
-              else
+              else if (!isGuest)
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
@@ -732,6 +741,7 @@ class _WorkKhataPanel extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = SksPalette.of(context);
+    final isGuest = ref.watch(isReadOnlyGuestProvider);
     final txnsAsync = ref.watch(workTxnsProvider(work.id));
     final txns = txnsAsync.asData?.value ?? const <WorkTxn>[];
 
@@ -786,25 +796,28 @@ class _WorkKhataPanel extends ConsumerWidget {
                       ],
                     ),
                   )
-                else
+                else if (!isGuest)
                   OutlinedButton.icon(
                     onPressed: () => _confirmCompleteWork(context, ref),
                     icon: const Icon(Icons.check_circle_outline, size: 16),
                     label: const Text('Complete'),
                   ),
-                const SizedBox(width: 6),
-                IconButton(
-                  tooltip: 'Delete work (Google Authenticator)',
-                  icon: Icon(Icons.delete_outline, size: 20, color: p.negative),
-                  onPressed: () => showVerifyTotpDeleteDialog(
-                    context,
-                    ref,
-                    entityType: 'work',
-                    entryId: work.id,
-                    entryTitle: '${work.workCode} • ${work.title}',
-                    amountText: work.contractAmount.format(),
+                if (!isGuest) ...[
+                  const SizedBox(width: 6),
+                  IconButton(
+                    tooltip: 'Delete work (Google Authenticator)',
+                    icon:
+                        Icon(Icons.delete_outline, size: 20, color: p.negative),
+                    onPressed: () => showVerifyTotpDeleteDialog(
+                      context,
+                      ref,
+                      entityType: 'work',
+                      entryId: work.id,
+                      entryTitle: '${work.workCode} • ${work.title}',
+                      amountText: work.contractAmount.format(),
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ],
@@ -859,7 +872,7 @@ class _WorkKhataPanel extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 12),
-        if (!work.isCompleted) ...[
+        if (!work.isCompleted && !isGuest) ...[
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -904,7 +917,7 @@ class _WorkKhataPanel extends ConsumerWidget {
               ),
             ],
           ),
-        ] else
+        ] else if (work.isCompleted)
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
@@ -920,6 +933,31 @@ class _WorkKhataPanel extends ConsumerWidget {
                   child: Text(
                     'This work is Completed. Contract amount and entries are permanently locked.',
                     style: TextStyle(fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: p.warningBg,
+              borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
+              border: Border.all(color: p.warning.withValues(alpha: 0.4)),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.visibility_outlined, size: 15, color: p.warning),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Read-Only Guest View • Work edits & entries disabled',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: p.warning,
+                    ),
                   ),
                 ),
               ],
@@ -965,7 +1003,7 @@ class _WorkKhataPanel extends ConsumerWidget {
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
-                    if (!work.isCompleted)
+                    if (!work.isCompleted && !isGuest)
                       IconButton(
                         tooltip: 'Delete entry (Google Authenticator)',
                         icon: const Icon(Icons.delete_outline, size: 18),
