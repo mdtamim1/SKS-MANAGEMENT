@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'core/auth/auth_controller.dart';
 import 'core/config/app_config.dart';
 import 'core/routing/mobile_router.dart';
+import 'core/sync/sync_status.dart';
 import 'core/theme/sks_theme.dart';
 import 'features/ledger/presentation/ledger_providers.dart';
 import 'features/unified_ledger/presentation/unified_providers.dart';
@@ -44,6 +45,12 @@ class _SksMobileAppState extends ConsumerState<SksMobileApp>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       ref.read(authControllerProvider.notifier).verifySessionOnResume();
+      if (ref.read(activeSessionKeyProvider) != null) {
+        invalidateAllUnifiedProviders(ref.invalidate);
+        if (ref.read(syncStatusProvider) == SyncHealth.offline) {
+          ref.invalidate(unifiedRealtimeCoordinatorProvider);
+        }
+      }
     }
   }
 

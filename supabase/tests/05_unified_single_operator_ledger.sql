@@ -1,5 +1,5 @@
 begin;
-select extensions.plan(42);
+select extensions.plan(45);
 
 do $$
 declare
@@ -516,7 +516,24 @@ select extensions.is(
   'Owner direct spend tracks company outlays separately from personal draws'
 );
 
+-- Task 6 Math Parity: Dashboard and Monthly Audit staff paid/advances totals match identically
+select extensions.is(
+  (select total_staff_paid_paisa from public.v_company_box_dashboard),
+  (public.ul_get_monthly_audit(date_trunc('month', app.today_dhaka())::date)->'profit_merge'->>'salaries_paid_paisa')::bigint,
+  'Dashboard and Monthly Audit total staff paid match cleanly'
+);
+
 set local role anon;
+select extensions.lives_ok(
+  $$select * from public.app_releases$$,
+  'Anon / app can query active public.app_releases feed'
+);
+select extensions.throws_ok(
+  $$insert into public.app_releases (version_code, version_name, apk_url) values (99, '9.9.9', 'https://evil.test/a.apk')$$,
+  '42501',
+  null,
+  'Anon blocked from inserting into public.app_releases'
+);
 select extensions.throws_ok(
   $$update public.ledger_owners set name = 'Hacked'$$,
   '42501',

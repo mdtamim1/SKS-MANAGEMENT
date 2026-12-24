@@ -182,8 +182,8 @@ class _OwnersViewState extends ConsumerState<OwnersView> {
                           maxChildSize: 0.95,
                           expand: false,
                           builder: (_, ctrl) => _OwnerKhataPanel(
-                            owner: owner,
-                            allOwners: activeOwners,
+                            initialOwner: owner,
+                            initialAllOwners: activeOwners,
                             scrollController: ctrl,
                           ),
                         ),
@@ -229,8 +229,8 @@ class _OwnersViewState extends ConsumerState<OwnersView> {
                                 ),
                               ),
                               child: _OwnerKhataPanel(
-                                owner: selected,
-                                allOwners: activeOwners,
+                                initialOwner: selected,
+                                initialAllOwners: activeOwners,
                               ),
                             ),
                         ],
@@ -727,19 +727,29 @@ class _FloatingOwnerDropdown extends ConsumerWidget {
 
 class _OwnerKhataPanel extends ConsumerWidget {
   const _OwnerKhataPanel({
-    required this.owner,
-    required this.allOwners,
+    required this.initialOwner,
+    required this.initialAllOwners,
     this.scrollController,
   });
 
-  final OwnerLedgerSummary owner;
-  final List<OwnerLedgerSummary> allOwners;
+  final OwnerLedgerSummary initialOwner;
+  final List<OwnerLedgerSummary> initialAllOwners;
   final ScrollController? scrollController;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = SksPalette.of(context);
     final isGuest = ref.watch(isReadOnlyGuestProvider);
+    final liveOwners = ref.watch(ownerSummariesProvider).asData?.value;
+    final owner = liveOwners == null
+        ? initialOwner
+        : liveOwners.firstWhere(
+            (o) => o.id == initialOwner.id,
+            orElse: () => initialOwner,
+          );
+    final allOwners = liveOwners == null
+        ? initialAllOwners
+        : liveOwners.where((o) => o.isActive).toList();
     final txnsAsync = ref.watch(ownerTxnsProvider(owner.id));
     final txns = txnsAsync.asData?.value ?? const <OwnerTxn>[];
 

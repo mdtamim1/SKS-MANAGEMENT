@@ -395,15 +395,15 @@ void main() {
       expect(find.text('New Work'), findsNothing);
       expect(find.text('Bill / Expense'), findsNothing);
 
-      // Exact hex color overrides on Company Capital Box header (#025CBD) & balance (#FF0000)
+      // Company Capital Box label white & balance green
       final capHeader = tester.widget<Text>(
         find.text('COMPANY CAPITAL BOX (STOCK CASH)'),
       );
-      expect(capHeader.style?.color, const Color(0xFF025CBD));
+      expect(capHeader.style?.color, const Color(0xFFFFFFFF));
       final capBalance = tester.widget<Text>(
         find.text(_sampleDashboard.companyCash.format()),
       );
-      expect(capBalance.style?.color, const Color(0xFFFF0000));
+      expect(capBalance.style?.color, SksColors.positiveDark);
 
       // #9: Yearly analytics option works cleanly
       expect(find.text('7 Days'), findsOneWidget);

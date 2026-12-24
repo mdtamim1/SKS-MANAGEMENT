@@ -5,12 +5,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sks_management/core/auth/auth_controller.dart';
 import 'package:sks_management/core/auth/auth_models.dart';
 import 'package:sks_management/core/theme/sks_theme.dart';
+import 'package:sks_management/core/update/app_update_models.dart';
+import 'package:sks_management/core/update/app_update_service.dart';
 import 'package:sks_management/features/unified_ledger/domain/unified_models.dart';
 import 'package:sks_management/features/unified_ledger/presentation/unified_providers.dart';
 import 'package:sks_management/l10n/app_localizations.dart';
 import 'package:sks_management/portals/mobile/mobile_login_screen.dart';
 import 'package:sks_management/portals/mobile/mobile_shell.dart';
 import 'package:sks_management/portals/mobile/mobile_splash.dart';
+import 'package:sks_management/portals/mobile/mobile_update_sheet.dart';
 import 'package:sks_management/portals/mobile/premium_bottom_nav.dart';
 
 Widget _wrap(Widget child, {ThemeData? theme}) => MaterialApp(
@@ -57,6 +60,14 @@ class _FakeOperatorAuth extends AuthController {
 class _FakeGuestAuth extends AuthController {
   @override
   SksAuthState build() => const AuthGuest();
+}
+
+class _FakeAppUpdateController extends AppUpdateController {
+  _FakeAppUpdateController(this.initialProgress);
+  final AppUpdateProgress initialProgress;
+
+  @override
+  AppUpdateProgress build() => initialProgress;
 }
 
 const _sampleOwners = [
@@ -368,6 +379,7 @@ void main() {
     await tester.tap(find.text('More'));
     await tester.pumpAndSettle();
     expect(find.text('SKS Operator'), findsOneWidget);
+    expect(find.text('Check App Updates'), findsOneWidget);
     await tester.tap(find.text('Staff'));
     await tester.pumpAndSettle();
     expect(find.textContaining('md lemon'), findsOneWidget);
@@ -422,6 +434,110 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Guest Viewer'), findsOneWidget);
     expect(find.text('Exit Guest / Sign In'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('AppReleaseInfo.fromJson and AppUpdateProgress.fraction parse release metadata',
+      () {
+    final release = AppReleaseInfo.fromJson({
+      'id': 'rel-2',
+      'version_code': 2,
+      'version_name': '1.0.1',
+      'apk_url': 'https://github.com/mdtamim1/SKS-MANAGEMENT/releases/download/v1.0.1/app-release.apk',
+      'sha256': 'abc123',
+      'file_size_bytes': 64 * 1024 * 1024,
+      'release_notes': 'Instant sync polish',
+      'is_mandatory': true,
+    });
+
+    expect(release.versionCode, 2);
+    expect(release.versionName, '1.0.1');
+    expect(release.isMandatory, isTrue);
+
+    const progress = AppUpdateProgress(
+      phase: AppUpdatePhase.downloading,
+      receivedBytes: 32 * 1024 * 1024,
+      totalBytes: 64 * 1024 * 1024,
+      bytesPerSecond: 2.0 * 1024 * 1024,
+      availableRelease: AppReleaseInfo(
+        id: 'rel-2',
+        versionCode: 2,
+        versionName: '1.0.1',
+        apkUrl: 'https://example.com/app.apk',
+      ),
+    );
+    expect(progress.fraction, closeTo(0.5, 0.001));
+  });
+
+  testWidgets(
+      'Android showAndroidUpdateSheet renders available update & live download speed cleanly',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 780));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    const release = AppReleaseInfo(
+      id: 'rel-5',
+      versionCode: 5,
+      versionName: '1.0.5',
+      apkUrl: 'https://example.com/sks.apk',
+      fileSizeBytes: 64 * 1024 * 1024,
+      releaseNotes: 'Instant sync & color polish',
+    );
+    const installed = InstalledAppVersion(
+      versionCode: 1,
+      versionName: '1.0.0',
+      updateDir: '/tmp',
+    );
+
+    final fakeCtrl = _FakeAppUpdateController(
+      const AppUpdateProgress(
+        phase: AppUpdatePhase.available,
+        installed: installed,
+        availableRelease: release,
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appUpdateControllerProvider.overrideWith(() => fakeCtrl),
+        ],
+        child: MaterialApp(
+          theme: SksTheme.light(),
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          supportedLocales: const [Locale('en'), Locale('bn')],
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => Center(
+                child: ElevatedButton(
+                  onPressed: () => showAndroidUpdateSheet(ctx),
+                  child: const Text('Open Updater'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open Updater'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('New App Update Available'), findsOneWidget);
+    expect(find.text('v1.0.0  →  v1.0.5 (64.0 MB)'), findsOneWidget);
+    expect(find.text('Instant sync & color polish'), findsOneWidget);
+    expect(find.text('Download & Install'), findsOneWidget);
+
+    fakeCtrl.state = fakeCtrl.state.copyWith(
+      phase: AppUpdatePhase.downloading,
+      receivedBytes: 32 * 1024 * 1024,
+      totalBytes: 64 * 1024 * 1024,
+      bytesPerSecond: 2.0 * 1024 * 1024,
+    );
+    await tester.pump();
+
+    expect(find.text('32.0 MB / 64.0 MB'), findsOneWidget);
+    expect(find.text('2.0 MB/s'), findsOneWidget);
+    expect(find.text('Downloading...'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

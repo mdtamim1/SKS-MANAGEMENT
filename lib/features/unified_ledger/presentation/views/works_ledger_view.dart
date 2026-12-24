@@ -234,8 +234,8 @@ class _WorksLedgerViewState extends ConsumerState<WorksLedgerView> {
                                 ),
                               ),
                               child: _WorkKhataPanel(
-                                work: selected,
-                                owners: owners,
+                                initialWork: selected,
+                                initialOwners: owners,
                               ),
                             ),
                         ],
@@ -262,8 +262,8 @@ class _WorksLedgerViewState extends ConsumerState<WorksLedgerView> {
                                 maxChildSize: 0.95,
                                 expand: false,
                                 builder: (_, ctrl) => _WorkKhataPanel(
-                                  work: w,
-                                  owners: owners,
+                                  initialWork: w,
+                                  initialOwners: owners,
                                   scrollController: ctrl,
                                 ),
                               ),
@@ -701,16 +701,20 @@ class _MiniKV extends StatelessWidget {
 
 class _WorkKhataPanel extends ConsumerWidget {
   const _WorkKhataPanel({
-    required this.work,
-    required this.owners,
+    required this.initialWork,
+    required this.initialOwners,
     this.scrollController,
   });
 
-  final WorkLedgerSummary work;
-  final List<OwnerLedgerSummary> owners;
+  final WorkLedgerSummary initialWork;
+  final List<OwnerLedgerSummary> initialOwners;
   final ScrollController? scrollController;
 
-  Future<void> _confirmCompleteWork(BuildContext context, WidgetRef ref) async {
+  Future<void> _confirmCompleteWork(
+    BuildContext context,
+    WidgetRef ref,
+    WorkLedgerSummary work,
+  ) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -742,6 +746,15 @@ class _WorkKhataPanel extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final p = SksPalette.of(context);
     final isGuest = ref.watch(isReadOnlyGuestProvider);
+    final liveWorks = ref.watch(worksSummariesProvider).asData?.value;
+    final work = liveWorks == null
+        ? initialWork
+        : liveWorks.firstWhere(
+            (w) => w.id == initialWork.id,
+            orElse: () => initialWork,
+          );
+    final owners =
+        ref.watch(ownerSummariesProvider).asData?.value ?? initialOwners;
     final txnsAsync = ref.watch(workTxnsProvider(work.id));
     final txns = txnsAsync.asData?.value ?? const <WorkTxn>[];
 
@@ -798,7 +811,7 @@ class _WorkKhataPanel extends ConsumerWidget {
                   )
                 else if (!isGuest)
                   OutlinedButton.icon(
-                    onPressed: () => _confirmCompleteWork(context, ref),
+                    onPressed: () => _confirmCompleteWork(context, ref, work),
                     icon: const Icon(Icons.check_circle_outline, size: 16),
                     label: const Text('Complete'),
                   ),

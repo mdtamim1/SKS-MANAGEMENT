@@ -5,8 +5,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/auth/auth_controller.dart';
 import '../../core/auth/auth_models.dart';
 import '../../core/theme/sks_tokens.dart';
+import '../../core/update/app_update_service.dart';
 import '../../l10n/app_localizations.dart';
 import '../../shared/widgets/sks_logo.dart';
+import 'mobile_update_sheet.dart';
 
 /// Android-only executive login screen with a dark navy hero header and
 /// animated bottom sheet form. Web keeps using `LoginScreen` unchanged.
@@ -32,6 +34,21 @@ class _MobileLoginScreenState extends ConsumerState<MobileLoginScreen>
     duration: const Duration(milliseconds: 850),
   )..forward();
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkStartupUpdate());
+  }
+
+  Future<void> _checkStartupUpdate() async {
+    final ctrl = ref.read(appUpdateControllerProvider.notifier);
+    if (!ctrl.isSupported || ctrl.hasAutoPrompted) return;
+    ctrl.markAutoPrompted();
+    final release = await ctrl.checkForUpdate(silent: true);
+    if (release != null && mounted) {
+      await showAndroidUpdateSheet(context);
+    }
+  }
   @override
   void dispose() {
     _intro.dispose();

@@ -6,6 +6,8 @@ import '../../core/auth/auth_controller.dart';
 import '../../core/auth/auth_models.dart';
 import '../../core/sync/sync_status.dart';
 import '../../core/theme/sks_tokens.dart';
+import '../../core/update/app_update_models.dart';
+import '../../core/update/app_update_service.dart';
 import '../../features/unified_ledger/domain/unified_models.dart';
 import '../../features/unified_ledger/presentation/unified_providers.dart';
 import '../../features/unified_ledger/presentation/views/bills_expenses_view.dart';
@@ -17,6 +19,7 @@ import '../../features/unified_ledger/presentation/views/works_ledger_view.dart'
 import '../../features/unified_ledger/presentation/widgets/unified_dialogs.dart';
 import '../../l10n/app_localizations.dart';
 import '../../shared/widgets/sks_logo.dart';
+import 'mobile_update_sheet.dart';
 import 'premium_bottom_nav.dart';
 
 /// Android-only premium app shell.
@@ -51,8 +54,21 @@ class _MobileMainShellState extends ConsumerState<MobileMainShell>
   @override
   void initState() {
     super.initState();
-    if (widget.auth != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _runAuto1stPayroll());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (widget.auth != null) {
+        _runAuto1stPayroll();
+      }
+      _checkStartupUpdate();
+    });
+  }
+
+  Future<void> _checkStartupUpdate() async {
+    final ctrl = ref.read(appUpdateControllerProvider.notifier);
+    if (!ctrl.isSupported || ctrl.hasAutoPrompted) return;
+    ctrl.markAutoPrompted();
+    final release = await ctrl.checkForUpdate(silent: true);
+    if (release != null && mounted) {
+      await showAndroidUpdateSheet(context);
     }
   }
 
@@ -485,6 +501,48 @@ class _MobileMainShellState extends ConsumerState<MobileMainShell>
                         ),
                         Divider(height: 1, color: sp.border),
                         _PrefRow(
+                          icon: Icons.system_update_rounded,
+                          label: isBn ? 'অ্যাপ আপডেট চেক' : 'Check App Updates',
+                          trailing: Consumer(
+                            builder: (c, r, _) {
+                              final up = r.watch(appUpdateControllerProvider);
+                              if (up.phase == AppUpdatePhase.available &&
+                                  up.availableRelease != null) {
+                                return Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: sp.positiveBg,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Text(
+                                    'v${up.availableRelease!.versionName}',
+                                    style: TextStyle(
+                                      color: sp.positive,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                );
+                              }
+                              return Text(
+                                up.installed != null
+                                    ? 'v${up.installed!.versionName}'
+                                    : 'v1.0.0',
+                                style: TextStyle(
+                                  color: sp.textMuted,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              );
+                            },
+                          ),
+                          onTap: () => Navigator.of(sheetCtx).pop(-2),
+                        ),
+                        Divider(height: 1, color: sp.border),
+                        _PrefRow(
                           icon: isGuest
                               ? Icons.login_rounded
                               : Icons.logout_rounded,
@@ -506,11 +564,42 @@ class _MobileMainShellState extends ConsumerState<MobileMainShell>
     );
 
     if (!mounted || picked == null) return;
+    if (picked == -2) {
+      await _handleManualUpdateCheck();
+      return;
+    }
     if (picked == -1) {
       await _confirmSignOut();
       return;
     }
     _goTo(picked);
+  }
+
+  Future<void> _handleManualUpdateCheck() async {
+    final isBn = Localizations.localeOf(context).languageCode == 'bn';
+    final ctrl = ref.read(appUpdateControllerProvider.notifier);
+    final release = await ctrl.checkForUpdate(silent: false);
+    if (!mounted) return;
+    if (release != null) {
+      await showAndroidUpdateSheet(context);
+      return;
+    }
+    final state = ref.read(appUpdateControllerProvider);
+    if (state.phase == AppUpdatePhase.error && state.errorMessage != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(state.errorMessage!)),
+      );
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          isBn
+              ? 'আপনার অ্যাপ সর্বশেষ ভার্সনে আপডেট আছে।'
+              : 'Your app is already up to date.',
+        ),
+      ),
+    );
   }
 
   Future<void> _confirmSignOut() async {

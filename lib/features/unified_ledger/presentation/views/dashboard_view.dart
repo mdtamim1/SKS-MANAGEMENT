@@ -105,7 +105,7 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                 const Text(
                   'COMPANY CAPITAL BOX (STOCK CASH)',
                   style: TextStyle(
-                    color: Color(0xFF025CBD),
+                    color: Color(0xFFFFFFFF),
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.7,
@@ -115,7 +115,7 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                 Text(
                   box.companyCash.format(),
                   style: const TextStyle(
-                    color: Color(0xFFFF0000),
+                    color: SksColors.positiveDark,
                     fontSize: 32,
                     fontWeight: FontWeight.w700,
                     fontFeatures: [FontFeature.tabularFigures()],

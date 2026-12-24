@@ -74,7 +74,10 @@ class _WorkforceLedgerViewState extends ConsumerState<WorkforceLedgerView> {
       0,
       (s, x) => s + (x.pendingBalancePaisa > 0 ? x.pendingBalancePaisa : 0),
     );
-    final totalPaid = list.fold<int>(0, (s, x) => s + x.totalPaidPaisa);
+    final totalPaid = list.fold<int>(
+      0,
+      (s, x) => s + x.totalPaidPaisa + x.totalAdvanceTakenPaisa,
+    );
 
     final selected = filtered.isEmpty
         ? null
@@ -216,8 +219,8 @@ class _WorkforceLedgerViewState extends ConsumerState<WorkforceLedgerView> {
                           maxChildSize: 0.95,
                           expand: false,
                           builder: (_, ctrl) => _PersonKhataPanel(
-                            person: person,
-                            owners: owners,
+                            initialPerson: person,
+                            initialOwners: owners,
                             scrollController: ctrl,
                           ),
                         ),
@@ -264,8 +267,8 @@ class _WorkforceLedgerViewState extends ConsumerState<WorkforceLedgerView> {
                                 ),
                               ),
                               child: _PersonKhataPanel(
-                                person: selected,
-                                owners: owners,
+                                initialPerson: selected,
+                                initialOwners: owners,
                               ),
                             ),
                         ],
@@ -473,7 +476,7 @@ class _PersonCard extends ConsumerWidget {
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      'Rate: ${person.monthlyRate.format()} • Paid Total: ${person.totalPaid.format()}',
+                      'Rate: ${person.monthlyRate.format()} • Paid: ${person.totalPaid.format()}${person.totalAdvanceTakenPaisa > 0 ? ' • Adv: ${Money(person.totalAdvanceTakenPaisa).format()}' : ''}',
                       style: TextStyle(
                         fontSize: 12,
                         color: p.textSecondary,
@@ -827,19 +830,29 @@ class _FloatingPersonDropdown extends ConsumerWidget {
 
 class _PersonKhataPanel extends ConsumerWidget {
   const _PersonKhataPanel({
-    required this.person,
-    required this.owners,
+    required this.initialPerson,
+    required this.initialOwners,
     this.scrollController,
   });
 
-  final StaffLedgerSummary person;
-  final List<OwnerLedgerSummary> owners;
+  final StaffLedgerSummary initialPerson;
+  final List<OwnerLedgerSummary> initialOwners;
   final ScrollController? scrollController;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = SksPalette.of(context);
     final isGuest = ref.watch(isReadOnlyGuestProvider);
+    final liveStaff =
+        ref.watch(staffSummariesProvider(initialPerson.roleType)).asData?.value;
+    final person = liveStaff == null
+        ? initialPerson
+        : liveStaff.firstWhere(
+            (x) => x.id == initialPerson.id,
+            orElse: () => initialPerson,
+          );
+    final owners =
+        ref.watch(ownerSummariesProvider).asData?.value ?? initialOwners;
     final txnsAsync = ref.watch(staffTxnsProvider(person.id));
     final txns = txnsAsync.asData?.value ?? const <StaffTxn>[];
 

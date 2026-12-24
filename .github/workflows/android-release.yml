@@ -1,0 +1,122 @@
+name: Publish Android App Update
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Release version name (e.g. 1.0.1)'
+        required: true
+      version_code:
+        description: 'Android build versionCode integer (must be > previous)'
+        required: true
+      release_notes:
+        description: 'User-facing release notes shown inside the Android updater'
+        required: false
+        default: 'Performance improvements and bug fixes.'
+      is_mandatory:
+        description: 'Require users to update before continuing'
+        type: boolean
+        required: false
+        default: false
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Decode release keystore if provided
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEY_PROPERTIES: ${{ secrets.ANDROID_KEY_PROPERTIES }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEY_PROPERTIES" ]; then
+            echo "::error::Missing ANDROID_KEYSTORE_BASE64 or ANDROID_KEY_PROPERTIES secrets; aborting so APK signature always matches."
+            exit 1
+          fi
+          mkdir -p android/keystore
+          echo "$KEYSTORE_B64" | base64 --decode > android/keystore/sks-release.jks
+          printf "%s\n" "$KEY_PROPERTIES" > android/key.properties
+
+      - name: Resolve version metadata
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            V_NAME="${{ inputs.version_name }}"
+            V_CODE="${{ inputs.version_code }}"
+            NOTES="${{ inputs.release_notes }}"
+            MANDATORY="${{ inputs.is_mandatory }}"
+          else
+            TAG="${GITHUB_REF_NAME#v}"
+            V_NAME="${TAG%%+*}"
+            if [[ "$TAG" == *"+"* ]]; then
+              V_CODE="${TAG#*+}"
+            else
+              V_CODE="$(grep '^version:' pubspec.yaml | sed -E 's/.*\+([0-9]+).*/\1/')"
+            fi
+            NOTES="Release v${V_NAME}"
+            MANDATORY="false"
+          fi
+          echo "version_name=$V_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$V_CODE" >> "$GITHUB_OUTPUT"
+          echo "release_notes=$NOTES" >> "$GITHUB_OUTPUT"
+          echo "is_mandatory=$MANDATORY" >> "$GITHUB_OUTPUT"
+
+      - name: Build signed Release APK
+        run: |
+          flutter pub get
+          flutter gen-l10n
+          flutter build apk --release -t lib/main_mobile.dart \
+            --build-name="${{ steps.meta.outputs.version_name }}" \
+            --build-number="${{ steps.meta.outputs.version_code }}"
+          sha256sum build/app/outputs/flutter-apk/app-release.apk | awk '{print $1}' > apk.sha256
+          stat -c%s build/app/outputs/flutter-apk/app-release.apk > apk.size
+
+      - name: Upload GitHub Release CDN asset
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.meta.outputs.version_name }}
+          name: SKS MANAGEMENT v${{ steps.meta.outputs.version_name }}
+          body: ${{ steps.meta.outputs.release_notes }}
+          files: build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Publish update metadata to Supabase app_releases
+        if: ${{ secrets.SUPABASE_URL != '' && secrets.SUPABASE_SERVICE_ROLE_KEY != '' }}
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          SHA256="$(cat apk.sha256)"
+          SIZE_BYTES="$(cat apk.size)"
+          APK_URL="https://github.com/${{ github.repository }}/releases/download/v${{ steps.meta.outputs.version_name }}/app-release.apk"
+          PAYLOAD=$(jq -n \
+            --argjson vc "${{ steps.meta.outputs.version_code }}" \
+            --arg vn "${{ steps.meta.outputs.version_name }}" \
+            --arg url "$APK_URL" \
+            --arg sha "$SHA256" \
+            --argjson sz "$SIZE_BYTES" \
+            --arg notes "${{ steps.meta.outputs.release_notes }}" \
+            --argjson mand "${{ steps.meta.outputs.is_mandatory }}" \
+            '{platform:"android",version_code:$vc,version_name:$vn,apk_url:$url,sha256:$sha,file_size_bytes:$sz,release_notes:$notes,is_mandatory:$mand,is_active:true}')
+          curl -fsSL -X POST \
+            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
+            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+            -H "Content-Type: application/json" \
+            -H "Prefer: resolution=merge-duplicates" \
+            -d "$PAYLOAD" \
+            "${SUPABASE_URL}/rest/v1/app_releases?on_conflict=platform,version_code"

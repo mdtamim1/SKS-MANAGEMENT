@@ -160,11 +160,16 @@ final unifiedRealtimeCoordinatorProvider = Provider<void>((ref) {
 
   final client = ref.watch(supabaseClientProvider);
   Timer? debounce;
+  Timer? reconnectTimer;
+  var disposed = false;
+  var needsCatchup = false;
 
   void scheduleRefresh() {
+    if (disposed) return;
     ref.read(syncStatusProvider.notifier).setStatus(SyncHealth.syncing);
     debounce?.cancel();
-    debounce = Timer(const Duration(milliseconds: 120), () {
+    debounce = Timer(const Duration(milliseconds: 60), () {
+      if (disposed) return;
       invalidateAllUnifiedProviders(ref.invalidate);
       ref.read(syncStatusProvider.notifier).setStatus(SyncHealth.liveSynced);
     });
@@ -190,13 +195,31 @@ final unifiedRealtimeCoordinatorProvider = Provider<void>((ref) {
     );
   }
   channel.subscribe((status, [err]) {
+    if (disposed) return;
     if (status == RealtimeSubscribeStatus.subscribed) {
       ref.read(syncStatusProvider.notifier).setStatus(SyncHealth.liveSynced);
+      if (needsCatchup) {
+        needsCatchup = false;
+        invalidateAllUnifiedProviders(ref.invalidate);
+      }
+    } else if (status == RealtimeSubscribeStatus.channelError ||
+        status == RealtimeSubscribeStatus.timedOut ||
+        status == RealtimeSubscribeStatus.closed) {
+      needsCatchup = true;
+      ref.read(syncStatusProvider.notifier).setStatus(SyncHealth.offline);
+      reconnectTimer?.cancel();
+      reconnectTimer = Timer(const Duration(seconds: 4), () {
+        if (!disposed && ref.read(activeSessionKeyProvider) != null) {
+          ref.invalidateSelf();
+        }
+      });
     }
   });
 
   ref.onDispose(() {
+    disposed = true;
     debounce?.cancel();
+    reconnectTimer?.cancel();
     client.removeChannel(channel);
   });
 });
