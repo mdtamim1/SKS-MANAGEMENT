@@ -94,11 +94,20 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           PUBSPEC_CODE="$(grep '^version:' pubspec.yaml | sed -E 's/.*\+([0-9]+).*/\1/')"
-          DB_CODE="$(curl -fsSL \
-            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
-            "${SUPABASE_URL}/rest/v1/app_releases?platform=eq.android&select=version_code&order=version_code.desc&limit=1" \
-            | jq -r '.[0].version_code // 0')"
+          if [[ "$SUPABASE_SERVICE_ROLE_KEY" == sb_secret_* ]]; then
+            DB_CODE="$(curl -fsSL \
+              -A "SKS-CI-Updater/1.0" \
+              -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
+              "${SUPABASE_URL}/rest/v1/app_releases?platform=eq.android&select=version_code&order=version_code.desc&limit=1" \
+              | jq -r '.[0].version_code // 0')"
+          else
+            DB_CODE="$(curl -fsSL \
+              -A "SKS-CI-Updater/1.0" \
+              -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
+              -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+              "${SUPABASE_URL}/rest/v1/app_releases?platform=eq.android&select=version_code&order=version_code.desc&limit=1" \
+              | jq -r '.[0].version_code // 0')"
+          fi
           BASE_CODE=$(( DB_CODE > PUBSPEC_CODE ? DB_CODE : PUBSPEC_CODE ))
           NEXT_CODE=$(( BASE_CODE + 1 ))
 

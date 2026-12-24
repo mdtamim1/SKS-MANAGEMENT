@@ -79,13 +79,17 @@ if ([string]::IsNullOrWhiteSpace($ServiceKey)) {
   Write-Host "4/4 SUPABASE_SERVICE_ROLE_KEY not found. Register split APKs via Supabase app_releases." -ForegroundColor Yellow
 } else {
   foreach ($rec in $Records) {
+    $headers = @{
+      'User-Agent' = 'SKS-PS-Updater/1.0'
+      apikey       = $ServiceKey
+      Prefer       = "resolution=merge-duplicates"
+    }
+    if (-not $ServiceKey.StartsWith("sb_secret_")) {
+      $headers.Authorization = "Bearer $ServiceKey"
+    }
     Invoke-RestMethod -Uri "https://pbltpitciznkiyzlxxll.supabase.co/rest/v1/app_releases?on_conflict=platform,abi,version_code" `
       -Method Post `
-      -Headers @{
-        apikey        = $ServiceKey
-        Authorization = "Bearer $ServiceKey"
-        Prefer        = "resolution=merge-duplicates"
-      } `
+      -Headers $headers `
       -ContentType "application/json" `
       -Body ($rec | ConvertTo-Json) | Out-Null
   }

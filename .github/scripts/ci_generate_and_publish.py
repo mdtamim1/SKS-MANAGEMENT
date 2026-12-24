@@ -32,11 +32,13 @@ def sha256_file(path: pathlib.Path) -> str:
 
 def sb_request(url: str, key: str, method: str = "GET", payload: object | None = None) -> object:
     headers = {
+        "User-Agent": "SKS-CI-Updater/1.0",
         "apikey": key,
-        "Authorization": f"Bearer {key}",
         "Content-Type": "application/json",
         "Prefer": "return=representation,resolution=merge-duplicates",
     }
+    if not key.startswith("sb_secret_"):
+        headers["Authorization"] = f"Bearer {key}"
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     with urllib.request.urlopen(req, timeout=45) as resp:
