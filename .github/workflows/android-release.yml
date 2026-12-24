@@ -12,8 +12,6 @@ on:
       - 'pubspec.lock'
       - '.github/workflows/android-release.yml'
       - '.github/scripts/ci_generate_and_publish.py'
-  tags:
-    - 'v*'
   workflow_dispatch:
     inputs:
       version_name:
@@ -67,6 +65,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         if: steps.secrets_check.outputs.ready == 'true'
         with:
+          flutter-version: '3.50.3'
           channel: 'stable'
           cache: true
 
@@ -83,8 +82,10 @@ jobs:
           KEY_PROPERTIES: ${{ secrets.ANDROID_KEY_PROPERTIES }}
         run: |
           mkdir -p android/keystore
-          echo "$KEYSTORE_B64" | base64 --decode > android/keystore/sks-release.jks
-          printf "%s\n" "$KEY_PROPERTIES" > android/key.properties
+          printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 --decode > android/keystore/sks-release.jks
+          printf '%s\n' "$KEY_PROPERTIES" > android/key.properties
+          test -s android/keystore/sks-release.jks
+          test -s android/key.properties
 
       - name: Resolve auto-increment version metadata
         id: meta
@@ -92,6 +93,10 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+          INPUT_NOTES: ${{ inputs.release_notes }}
+          INPUT_MANDATORY: ${{ inputs.is_mandatory }}
         run: |
           PUBSPEC_CODE="$(grep '^version:' pubspec.yaml | sed -E 's/.*\+([0-9]+).*/\1/')"
           if [[ "$SUPABASE_SERVICE_ROLE_KEY" == sb_secret_* ]]; then
@@ -114,24 +119,14 @@ jobs:
           COMMIT_MSG="$(git log -1 --pretty=%s)"
 
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            V_CODE="${{ inputs.version_code }}"
+            V_CODE="$INPUT_VERSION_CODE"
             [ -z "$V_CODE" ] && V_CODE="$NEXT_CODE"
-            V_NAME="${{ inputs.version_name }}"
+            V_NAME="$INPUT_VERSION_NAME"
             [ -z "$V_NAME" ] && V_NAME="1.0.${V_CODE}"
-            NOTES="${{ inputs.release_notes }}"
+            NOTES="$INPUT_NOTES"
             [ -z "$NOTES" ] && NOTES="$COMMIT_MSG"
-            MANDATORY="${{ inputs.is_mandatory }}"
+            MANDATORY="$INPUT_MANDATORY"
             [ -z "$MANDATORY" ] && MANDATORY="true"
-          elif [ "${{ github.event_name }}" = "push" ] && [[ "${{ github.ref }}" == refs/tags/v* ]]; then
-            TAG="${GITHUB_REF_NAME#v}"
-            V_NAME="${TAG%%+*}"
-            if [[ "$TAG" == *"+"* ]]; then
-              V_CODE="${TAG#*+}"
-            else
-              V_CODE="$NEXT_CODE"
-            fi
-            NOTES="$COMMIT_MSG"
-            MANDATORY="true"
           else
             V_CODE="$NEXT_CODE"
             V_NAME="1.0.${V_CODE}"

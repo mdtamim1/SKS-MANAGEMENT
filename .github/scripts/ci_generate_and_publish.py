@@ -173,16 +173,20 @@ def main() -> None:
 
     # Create/update GitHub Release and upload all APK + verified .bsdiff assets
     assets = [str(p) for p in sorted(dist_dir.iterdir()) if p.is_file()]
-    exists = subprocess.run(["gh", "release", "view", tag], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    exists = subprocess.run(
+        ["gh", "release", "view", tag, "--repo", repo],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
     if exists.returncode == 0:
-        subprocess.run(["gh", "release", "upload", tag, *assets, "--clobber"], check=True)
+        subprocess.run(["gh", "release", "upload", tag, *assets, "--repo", repo, "--clobber"], check=True)
         subprocess.run(
-            ["gh", "release", "edit", tag, "--title", f"SKS MANAGEMENT {tag}", "--notes", release_notes],
+            ["gh", "release", "edit", tag, "--repo", repo, "--title", f"SKS MANAGEMENT {tag}", "--notes", release_notes],
             check=True,
         )
     else:
         subprocess.run(
-            ["gh", "release", "create", tag, *assets, "--title", f"SKS MANAGEMENT {tag}", "--notes", release_notes],
+            ["gh", "release", "create", tag, *assets, "--repo", repo, "--title", f"SKS MANAGEMENT {tag}", "--notes", release_notes],
             check=True,
         )
 
