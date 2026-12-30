@@ -715,29 +715,103 @@ class _WorkKhataPanel extends ConsumerWidget {
     WidgetRef ref,
     WorkLedgerSummary work,
   ) async {
+    final codeCtrl = TextEditingController();
+    String? error;
+    var saving = false;
+
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Complete & Lock Work?'),
-        content: Text(
-          'Mark "${work.title}" (${work.workCode}) as Completed?\n\nOnce completed, this work, its contract money, and its entries cannot be edited.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Complete & Lock'),
-          ),
-        ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) {
+          Future<void> submit() async {
+            final code = codeCtrl.text.trim();
+            if (!RegExp(r'^\d{6}$').hasMatch(code)) {
+              setState(
+                () => error = 'Enter a valid 6-digit Google Authenticator code.',
+              );
+              return;
+            }
+            setState(() {
+              saving = true;
+              error = null;
+            });
+            try {
+              await ref.read(unifiedRepositoryProvider).setWorkStatus(
+                    work.id,
+                    'completed',
+                    totpCode: code,
+                  );
+              invalidateAllUnifiedProviders(ref.invalidate);
+              if (ctx.mounted) Navigator.of(ctx).pop(true);
+            } catch (e) {
+              setState(() {
+                saving = false;
+                error = e.toString();
+              });
+            }
+          }
+
+          return AlertDialog(
+            title: const Row(
+              children: [
+                Icon(Icons.lock_outline, size: 20),
+                SizedBox(width: 8),
+                Expanded(child: Text('Complete & Lock Work?')),
+              ],
+            ),
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Mark "${work.title}" (${work.workCode}) as Completed?\n\nOnce completed, this work, its contract money, and its entries cannot be edited.',
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      error!,
+                      style: TextStyle(
+                        color: SksPalette.of(ctx).negative,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  TextField(
+                    key: const Key('settlement_totp_field'),
+                    controller: codeCtrl,
+                    keyboardType: TextInputType.number,
+                    maxLength: 6,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => saving ? null : submit(),
+                    decoration: const InputDecoration(
+                      labelText: '6-Digit Google Authenticator Code *',
+                      hintText: '123456',
+                      prefixIcon: Icon(Icons.verified_user_outlined, size: 18),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: saving ? null : () => Navigator.of(ctx).pop(false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: saving ? null : submit,
+                child: Text(saving ? 'Verifying...' : 'Verify & Complete'),
+              ),
+            ],
+          );
+        },
       ),
     );
+    codeCtrl.dispose();
     if (confirmed == true) {
-      await ref
-          .read(unifiedRepositoryProvider)
-          .setWorkStatus(work.id, 'completed');
       invalidateAllUnifiedProviders(ref.invalidate);
     }
   }

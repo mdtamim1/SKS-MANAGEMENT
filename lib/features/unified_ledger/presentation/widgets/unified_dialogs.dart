@@ -105,6 +105,73 @@ class _InsufficientBalanceBanner extends StatelessWidget {
   }
 }
 
+String? _validateTotpCode(String raw) {
+  final t = raw.trim();
+  if (!RegExp(r'^\d{6}$').hasMatch(t)) {
+    return 'Enter a valid 6-digit Google Authenticator code.';
+  }
+  return null;
+}
+
+class _TotpVerificationField extends StatelessWidget {
+  const _TotpVerificationField({
+    required this.controller,
+    this.onSubmitted,
+  });
+
+  final TextEditingController controller;
+  final VoidCallback? onSubmitted;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = SksPalette.of(context);
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: p.surfaceAlt,
+        borderRadius: BorderRadius.circular(SksSpacing.radiusSm),
+        border: Border.all(color: p.brass.withValues(alpha: 0.45)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.verified_user_outlined, size: 16, color: p.brass),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Google Authenticator verification is required for all financial settlements.',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: p.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            key: const Key('settlement_totp_field'),
+            controller: controller,
+            keyboardType: TextInputType.number,
+            maxLength: 6,
+            textInputAction: TextInputAction.done,
+            onSubmitted: onSubmitted == null ? null : (_) => onSubmitted!(),
+            decoration: const InputDecoration(
+              labelText: '6-Digit Google Authenticator Code *',
+              hintText: '123456',
+              counterText: '',
+              prefixIcon: Icon(Icons.pin_outlined, size: 18),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _DateTile extends StatelessWidget {
   const _DateTile({
     required this.label,
@@ -404,9 +471,12 @@ class _AddOwnerDialogState extends State<_AddOwnerDialog> {
   final _addressCtrl = TextEditingController();
   final _openingCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
+  final _totpCtrl = TextEditingController();
   bool _openingIsPayable = false;
   bool _saving = false;
   String? _error;
+
+  bool get _needsTotp => tryParseMoney(_openingCtrl.text).paisa != 0;
 
   @override
   void dispose() {
@@ -415,6 +485,7 @@ class _AddOwnerDialogState extends State<_AddOwnerDialog> {
     _addressCtrl.dispose();
     _openingCtrl.dispose();
     _notesCtrl.dispose();
+    _totpCtrl.dispose();
     super.dispose();
   }
 
@@ -434,6 +505,13 @@ class _AddOwnerDialogState extends State<_AddOwnerDialog> {
       }
       if (_openingIsPayable) opening = -opening;
     }
+    if (opening != 0) {
+      final totpErr = _validateTotpCode(_totpCtrl.text);
+      if (totpErr != null) {
+        setState(() => _error = totpErr);
+        return;
+      }
+    }
     setState(() {
       _saving = true;
       _error = null;
@@ -449,6 +527,7 @@ class _AddOwnerDialogState extends State<_AddOwnerDialog> {
             openingBalancePaisa: opening,
             notes:
                 _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
+            totpCode: opening != 0 ? _totpCtrl.text.trim() : null,
           );
       invalidateAllUnifiedProviders(widget.ref.invalidate);
       if (mounted) Navigator.of(context).pop(true);
@@ -506,6 +585,7 @@ class _AddOwnerDialogState extends State<_AddOwnerDialog> {
               const SizedBox(height: 10),
               TextField(
                 controller: _openingCtrl,
+                onChanged: (_) => setState(() {}),
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(
@@ -518,6 +598,13 @@ class _AddOwnerDialogState extends State<_AddOwnerDialog> {
                 controller: _notesCtrl,
                 decoration: const InputDecoration(labelText: 'Notes'),
               ),
+              if (_needsTotp) ...[
+                const SizedBox(height: 12),
+                _TotpVerificationField(
+                  controller: _totpCtrl,
+                  onSubmitted: _saving ? null : _submit,
+                ),
+              ],
             ],
           ),
         ),
@@ -687,6 +774,7 @@ class _OwnerTxnDialogState extends State<_OwnerTxnDialog> {
   final _amountCtrl = TextEditingController();
   final _titleCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
+  final _totpCtrl = TextEditingController();
   late String _txType;
   String _withdrawSource = 'company_box';
   DateTime _date = DateTime.now();
@@ -704,6 +792,7 @@ class _OwnerTxnDialogState extends State<_OwnerTxnDialog> {
     _amountCtrl.dispose();
     _titleCtrl.dispose();
     _notesCtrl.dispose();
+    _totpCtrl.dispose();
     super.dispose();
   }
 
@@ -744,6 +833,11 @@ class _OwnerTxnDialogState extends State<_OwnerTxnDialog> {
         return;
       }
     }
+    final totpErr = _validateTotpCode(_totpCtrl.text);
+    if (totpErr != null) {
+      setState(() => _error = totpErr);
+      return;
+    }
 
     setState(() {
       _saving = true;
@@ -761,6 +855,7 @@ class _OwnerTxnDialogState extends State<_OwnerTxnDialog> {
                 _titleCtrl.text.trim().isEmpty ? null : _titleCtrl.text.trim(),
             notes:
                 _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
+            totpCode: _totpCtrl.text.trim(),
           );
       invalidateAllUnifiedProviders(widget.ref.invalidate);
       if (mounted) Navigator.of(context).pop(true);
@@ -873,6 +968,11 @@ class _OwnerTxnDialogState extends State<_OwnerTxnDialog> {
                 controller: _notesCtrl,
                 decoration: const InputDecoration(labelText: 'Notes'),
               ),
+              const SizedBox(height: 12),
+              _TotpVerificationField(
+                controller: _totpCtrl,
+                onSubmitted: (_saving || _hasInsufficientWithdraw) ? null : _submit,
+              ),
             ],
           ),
         ),
@@ -884,7 +984,7 @@ class _OwnerTxnDialogState extends State<_OwnerTxnDialog> {
         ),
         FilledButton(
           onPressed: (_saving || _hasInsufficientWithdraw) ? null : _submit,
-          child: Text(_saving ? 'Saving...' : 'Save Entry'),
+          child: Text(_saving ? 'Saving...' : 'Verify & Save Entry'),
         ),
       ],
     );
@@ -934,6 +1034,7 @@ class _OwnerTransferDialog extends StatefulWidget {
 class _OwnerTransferDialogState extends State<_OwnerTransferDialog> {
   final _amountCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
+  final _totpCtrl = TextEditingController();
   late String _fromId;
   late String _toId;
   DateTime _date = DateTime.now();
@@ -951,6 +1052,7 @@ class _OwnerTransferDialogState extends State<_OwnerTransferDialog> {
   void dispose() {
     _amountCtrl.dispose();
     _notesCtrl.dispose();
+    _totpCtrl.dispose();
     super.dispose();
   }
 
@@ -993,6 +1095,11 @@ class _OwnerTransferDialogState extends State<_OwnerTransferDialog> {
       );
       return;
     }
+    final totpErr = _validateTotpCode(_totpCtrl.text);
+    if (totpErr != null) {
+      setState(() => _error = totpErr);
+      return;
+    }
     setState(() {
       _saving = true;
       _error = null;
@@ -1005,6 +1112,7 @@ class _OwnerTransferDialogState extends State<_OwnerTransferDialog> {
             txDate: _date,
             notes:
                 _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
+            totpCode: _totpCtrl.text.trim(),
           );
       invalidateAllUnifiedProviders(widget.ref.invalidate);
       if (mounted) Navigator.of(context).pop(true);
@@ -1113,6 +1221,11 @@ class _OwnerTransferDialogState extends State<_OwnerTransferDialog> {
                   labelText: 'Reason / Notes (e.g., Loan / Borrow)',
                 ),
               ),
+              const SizedBox(height: 12),
+              _TotpVerificationField(
+                controller: _totpCtrl,
+                onSubmitted: (_saving || _insufficient) ? null : _submit,
+              ),
             ],
           ),
         ),
@@ -1124,7 +1237,7 @@ class _OwnerTransferDialogState extends State<_OwnerTransferDialog> {
         ),
         FilledButton(
           onPressed: (_saving || _insufficient) ? null : _submit,
-          child: Text(_saving ? 'Transferring...' : 'Confirm Transfer'),
+          child: Text(_saving ? 'Transferring...' : 'Verify & Confirm Transfer'),
         ),
       ],
     );
@@ -1163,10 +1276,15 @@ class _AddStaffDialogState extends State<_AddStaffDialog> {
   final _salaryCtrl = TextEditingController();
   final _openingCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
+  final _totpCtrl = TextEditingController();
   bool _openingIsAdvance = false;
   DateTime _joinDate = DateTime.now();
   bool _saving = false;
   String? _error;
+
+  bool get _needsTotp =>
+      tryParseMoney(_salaryCtrl.text).paisa > 0 ||
+      tryParseMoney(_openingCtrl.text).paisa != 0;
 
   @override
   void dispose() {
@@ -1177,6 +1295,7 @@ class _AddStaffDialogState extends State<_AddStaffDialog> {
     _salaryCtrl.dispose();
     _openingCtrl.dispose();
     _notesCtrl.dispose();
+    _totpCtrl.dispose();
     super.dispose();
   }
 
@@ -1209,6 +1328,13 @@ class _AddStaffDialogState extends State<_AddStaffDialog> {
       }
       if (_openingIsAdvance) openingPaisa = -openingPaisa;
     }
+    if (salaryPaisa > 0 || openingPaisa != 0) {
+      final totpErr = _validateTotpCode(_totpCtrl.text);
+      if (totpErr != null) {
+        setState(() => _error = totpErr);
+        return;
+      }
+    }
 
     setState(() {
       _saving = true;
@@ -1230,6 +1356,9 @@ class _AddStaffDialogState extends State<_AddStaffDialog> {
             openingDuePaisa: openingPaisa,
             notes:
                 _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
+            totpCode: (salaryPaisa > 0 || openingPaisa != 0)
+                ? _totpCtrl.text.trim()
+                : null,
           );
       invalidateAllUnifiedProviders(widget.ref.invalidate);
       if (mounted) Navigator.of(context).pop(true);
@@ -1290,6 +1419,7 @@ class _AddStaffDialogState extends State<_AddStaffDialog> {
               const SizedBox(height: 10),
               TextField(
                 controller: _salaryCtrl,
+                onChanged: (_) => setState(() {}),
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(
@@ -1316,6 +1446,7 @@ class _AddStaffDialogState extends State<_AddStaffDialog> {
               const SizedBox(height: 10),
               TextField(
                 controller: _openingCtrl,
+                onChanged: (_) => setState(() {}),
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(
@@ -1328,6 +1459,13 @@ class _AddStaffDialogState extends State<_AddStaffDialog> {
                 controller: _notesCtrl,
                 decoration: const InputDecoration(labelText: 'Notes'),
               ),
+              if (_needsTotp) ...[
+                const SizedBox(height: 12),
+                _TotpVerificationField(
+                  controller: _totpCtrl,
+                  onSubmitted: _saving ? null : _submit,
+                ),
+              ],
             ],
           ),
         ),
@@ -1367,13 +1505,17 @@ Future<bool> showEditStaffProfileDialog(
     text: (person.monthlySalaryPaisa / 100).toStringAsFixed(2),
   );
   final notesCtrl = TextEditingController(text: person.notes ?? '');
+  final totpCtrl = TextEditingController();
   String? err;
   var saving = false;
 
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setState) => AlertDialog(
+      builder: (ctx, setState) {
+        final rateChanged =
+            tryParseMoney(rateCtrl.text).paisa != person.monthlySalaryPaisa;
+        return AlertDialog(
         title: Text('Edit Profile & Salary • ${person.fullName}'),
         content: SizedBox(
           width: 450,
@@ -1420,6 +1562,7 @@ Future<bool> showEditStaffProfileDialog(
                 const SizedBox(height: 10),
                 TextField(
                   controller: rateCtrl,
+                  onChanged: (_) => setState(() {}),
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(
@@ -1431,6 +1574,12 @@ Future<bool> showEditStaffProfileDialog(
                   controller: notesCtrl,
                   decoration: const InputDecoration(labelText: 'Notes'),
                 ),
+                if (rateChanged) ...[
+                  const SizedBox(height: 12),
+                  _TotpVerificationField(
+                    controller: totpCtrl,
+                  ),
+                ],
               ],
             ),
           ),
@@ -1460,6 +1609,14 @@ Future<bool> showEditStaffProfileDialog(
                       setState(() => err = 'Salary cannot be negative.');
                       return;
                     }
+                    final needsAuth = paisa != person.monthlySalaryPaisa;
+                    if (needsAuth) {
+                      final totpErr = _validateTotpCode(totpCtrl.text);
+                      if (totpErr != null) {
+                        setState(() => err = totpErr);
+                        return;
+                      }
+                    }
                     setState(() {
                       saving = true;
                       err = null;
@@ -1483,6 +1640,8 @@ Future<bool> showEditStaffProfileDialog(
                             notes: notesCtrl.text.trim().isEmpty
                                 ? null
                                 : notesCtrl.text.trim(),
+                            requireTotp: needsAuth,
+                            totpCode: needsAuth ? totpCtrl.text.trim() : null,
                           );
                       invalidateAllUnifiedProviders(ref.invalidate);
                       if (ctx.mounted) Navigator.of(ctx).pop(true);
@@ -1496,7 +1655,8 @@ Future<bool> showEditStaffProfileDialog(
             child: Text(saving ? 'Saving...' : 'Save Changes'),
           ),
         ],
-      ),
+      );
+      },
     ),
   );
   nameCtrl.dispose();
@@ -1505,6 +1665,7 @@ Future<bool> showEditStaffProfileDialog(
   addrCtrl.dispose();
   rateCtrl.dispose();
   notesCtrl.dispose();
+  totpCtrl.dispose();
   return ok ?? false;
 }
 
@@ -1553,6 +1714,7 @@ class _StaffTxnDialogState extends State<_StaffTxnDialog> {
   late final TextEditingController _amountCtrl;
   final _titleCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
+  final _totpCtrl = TextEditingController();
   late String _txType;
   String _source = 'company_box';
   bool _customOwnerSplit = false; // false = Equal Split across all owners (#1)
@@ -1597,6 +1759,7 @@ class _StaffTxnDialogState extends State<_StaffTxnDialog> {
     _amountCtrl.dispose();
     _titleCtrl.dispose();
     _notesCtrl.dispose();
+    _totpCtrl.dispose();
     for (final c in _splitCtrls.values) {
       c.dispose();
     }
@@ -1666,6 +1829,11 @@ class _StaffTxnDialogState extends State<_StaffTxnDialog> {
       setState(() => _error = failMsg);
       return;
     }
+    final totpErr = _validateTotpCode(_totpCtrl.text);
+    if (totpErr != null) {
+      setState(() => _error = totpErr);
+      return;
+    }
 
     final splits = useSource == 'owner'
         ? _currentOwnerSplits().where((s) => s.amountPaisa > 0).toList()
@@ -1687,6 +1855,7 @@ class _StaffTxnDialogState extends State<_StaffTxnDialog> {
                 _titleCtrl.text.trim().isEmpty ? null : _titleCtrl.text.trim(),
             notes:
                 _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
+            totpCode: _totpCtrl.text.trim(),
           );
       invalidateAllUnifiedProviders(widget.ref.invalidate);
       if (mounted) Navigator.of(context).pop(true);
@@ -1965,6 +2134,11 @@ class _StaffTxnDialogState extends State<_StaffTxnDialog> {
                 controller: _notesCtrl,
                 decoration: const InputDecoration(labelText: 'Notes'),
               ),
+              const SizedBox(height: 12),
+              _TotpVerificationField(
+                controller: _totpCtrl,
+                onSubmitted: (_saving || liveProblem != null) ? null : _submit,
+              ),
             ],
           ),
         ),
@@ -1976,7 +2150,7 @@ class _StaffTxnDialogState extends State<_StaffTxnDialog> {
         ),
         FilledButton(
           onPressed: (_saving || liveProblem != null) ? null : _submit,
-          child: Text(_saving ? 'Saving...' : 'Confirm'),
+          child: Text(_saving ? 'Saving...' : 'Verify & Confirm'),
         ),
       ],
     );
@@ -2028,6 +2202,7 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
   final _expenseCtrl = TextEditingController();
   final _prevDueCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
+  final _totpCtrl = TextEditingController();
   String _expSource = 'company_box';
   String? _ownerId;
   DateTime _workDate = DateTime.now();
@@ -2051,6 +2226,7 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
     _expenseCtrl.dispose();
     _prevDueCtrl.dispose();
     _notesCtrl.dispose();
+    _totpCtrl.dispose();
     super.dispose();
   }
 
@@ -2092,6 +2268,11 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
       );
       return;
     }
+    final totpErr = _validateTotpCode(_totpCtrl.text);
+    if (totpErr != null) {
+      setState(() => _error = totpErr);
+      return;
+    }
     setState(() {
       _saving = true;
       _error = null;
@@ -2115,6 +2296,7 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
             initialExpenseSource: _expSource,
             initialOwnerId: _expSource == 'owner' ? _ownerId : null,
             clientAdvancePaisa: advancePaisa,
+            totpCode: _totpCtrl.text.trim(),
           );
       invalidateAllUnifiedProviders(widget.ref.invalidate);
       if (mounted) Navigator.of(context).pop(true);
@@ -2334,6 +2516,11 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
                 controller: _notesCtrl,
                 decoration: const InputDecoration(labelText: 'Notes'),
               ),
+              const SizedBox(height: 12),
+              _TotpVerificationField(
+                controller: _totpCtrl,
+                onSubmitted: (_saving || short) ? null : _submit,
+              ),
             ],
           ),
         ),
@@ -2345,7 +2532,7 @@ class _CreateWorkDialogState extends State<_CreateWorkDialog> {
         ),
         FilledButton(
           onPressed: (_saving || short) ? null : _submit,
-          child: Text(_saving ? 'Creating...' : 'Create Work'),
+          child: Text(_saving ? 'Creating...' : 'Verify & Create Work'),
         ),
       ],
     );
@@ -2388,6 +2575,7 @@ class _EditWorkDialogState extends State<_EditWorkDialog> {
   late final TextEditingController _clientAddressCtrl;
   late final TextEditingController _contractCtrl;
   late final TextEditingController _notesCtrl;
+  final _totpCtrl = TextEditingController();
   late DateTime _workDate;
   bool _saving = false;
   String? _error;
@@ -2415,6 +2603,7 @@ class _EditWorkDialogState extends State<_EditWorkDialog> {
     _clientAddressCtrl.dispose();
     _contractCtrl.dispose();
     _notesCtrl.dispose();
+    _totpCtrl.dispose();
     super.dispose();
   }
 
@@ -2433,6 +2622,11 @@ class _EditWorkDialogState extends State<_EditWorkDialog> {
     }
     if (contractPaisa < 0) {
       setState(() => _error = 'Contract amount cannot be negative.');
+      return;
+    }
+    final totpErr = _validateTotpCode(_totpCtrl.text);
+    if (totpErr != null) {
+      setState(() => _error = totpErr);
       return;
     }
     setState(() {
@@ -2454,6 +2648,7 @@ class _EditWorkDialogState extends State<_EditWorkDialog> {
             workDate: _workDate,
             notes:
                 _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
+            totpCode: _totpCtrl.text.trim(),
           );
       invalidateAllUnifiedProviders(widget.ref.invalidate);
       if (mounted) Navigator.of(context).pop(true);
@@ -2593,6 +2788,11 @@ class _EditWorkDialogState extends State<_EditWorkDialog> {
                 controller: _notesCtrl,
                 decoration: const InputDecoration(labelText: 'Notes'),
               ),
+              const SizedBox(height: 12),
+              _TotpVerificationField(
+                controller: _totpCtrl,
+                onSubmitted: _saving ? null : _submit,
+              ),
             ],
           ),
         ),
@@ -2604,7 +2804,7 @@ class _EditWorkDialogState extends State<_EditWorkDialog> {
         ),
         FilledButton(
           onPressed: _saving ? null : _submit,
-          child: Text(_saving ? 'Updating...' : 'Save Changes'),
+          child: Text(_saving ? 'Updating...' : 'Verify & Save Changes'),
         ),
       ],
     );
@@ -2665,6 +2865,7 @@ class _WorkTxnDialogState extends State<_WorkTxnDialog> {
   final _catCtrl = TextEditingController();
   late final TextEditingController _amountCtrl;
   final _notesCtrl = TextEditingController();
+  final _totpCtrl = TextEditingController();
   late String _txType;
   String _source = 'company_box';
   String? _ownerId;
@@ -2690,6 +2891,7 @@ class _WorkTxnDialogState extends State<_WorkTxnDialog> {
     _catCtrl.dispose();
     _amountCtrl.dispose();
     _notesCtrl.dispose();
+    _totpCtrl.dispose();
     super.dispose();
   }
 
@@ -2735,6 +2937,11 @@ class _WorkTxnDialogState extends State<_WorkTxnDialog> {
       );
       return;
     }
+    final totpErr = _validateTotpCode(_totpCtrl.text);
+    if (totpErr != null) {
+      setState(() => _error = totpErr);
+      return;
+    }
     setState(() {
       _saving = true;
       _error = null;
@@ -2753,6 +2960,7 @@ class _WorkTxnDialogState extends State<_WorkTxnDialog> {
             ownerId: useSource == 'owner' ? _ownerId : null,
             notes:
                 _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
+            totpCode: _totpCtrl.text.trim(),
           );
       invalidateAllUnifiedProviders(widget.ref.invalidate);
       if (mounted) Navigator.of(context).pop(true);
@@ -2862,6 +3070,11 @@ class _WorkTxnDialogState extends State<_WorkTxnDialog> {
                 controller: _notesCtrl,
                 decoration: const InputDecoration(labelText: 'Notes'),
               ),
+              const SizedBox(height: 12),
+              _TotpVerificationField(
+                controller: _totpCtrl,
+                onSubmitted: (_saving || short) ? null : _submit,
+              ),
             ],
           ),
         ),
@@ -2873,7 +3086,7 @@ class _WorkTxnDialogState extends State<_WorkTxnDialog> {
         ),
         FilledButton(
           onPressed: (_saving || short) ? null : _submit,
-          child: Text(_saving ? 'Saving...' : 'Save'),
+          child: Text(_saving ? 'Saving...' : 'Verify & Save'),
         ),
       ],
     );
@@ -2941,6 +3154,7 @@ class _AddBillExpenseDialogState extends State<_AddBillExpenseDialog> {
   final _titleCtrl = TextEditingController();
   final _amountCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
+  final _totpCtrl = TextEditingController();
   late String _sector;
   late String _category;
   bool _isPaid = true;
@@ -2963,6 +3177,7 @@ class _AddBillExpenseDialogState extends State<_AddBillExpenseDialog> {
     _titleCtrl.dispose();
     _amountCtrl.dispose();
     _notesCtrl.dispose();
+    _totpCtrl.dispose();
     super.dispose();
   }
 
@@ -3008,6 +3223,11 @@ class _AddBillExpenseDialogState extends State<_AddBillExpenseDialog> {
       );
       return;
     }
+    final totpErr = _validateTotpCode(_totpCtrl.text);
+    if (totpErr != null) {
+      setState(() => _error = totpErr);
+      return;
+    }
     setState(() {
       _saving = true;
       _error = null;
@@ -3024,6 +3244,7 @@ class _AddBillExpenseDialogState extends State<_AddBillExpenseDialog> {
             ownerId: _isPaid && _source == 'owner' ? _ownerId : null,
             notes:
                 _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
+            totpCode: _totpCtrl.text.trim(),
           );
       invalidateAllUnifiedProviders(widget.ref.invalidate);
       if (mounted) Navigator.of(context).pop(true);
@@ -3151,6 +3372,11 @@ class _AddBillExpenseDialogState extends State<_AddBillExpenseDialog> {
                 controller: _notesCtrl,
                 decoration: const InputDecoration(labelText: 'Notes'),
               ),
+              const SizedBox(height: 12),
+              _TotpVerificationField(
+                controller: _totpCtrl,
+                onSubmitted: (_saving || short) ? null : _submit,
+              ),
             ],
           ),
         ),
@@ -3162,7 +3388,7 @@ class _AddBillExpenseDialogState extends State<_AddBillExpenseDialog> {
         ),
         FilledButton(
           onPressed: (_saving || short) ? null : _submit,
-          child: Text(_saving ? 'Saving...' : 'Save'),
+          child: Text(_saving ? 'Saving...' : 'Verify & Save'),
         ),
       ],
     );
@@ -3180,6 +3406,8 @@ Future<bool> showMarkBillPaidDialog(
   var source = 'company_box';
   var ownerId = owners.isNotEmpty ? owners.first.id : null;
   var date = DateTime.now();
+  final totpCtrl = TextEditingController();
+  var saving = false;
   String? error;
 
   final ok = await showDialog<bool>(
@@ -3204,70 +3432,90 @@ Future<bool> showMarkBillPaidDialog(
           title: Text('Pay Bill • ${bill.title}'),
           content: SizedBox(
             width: 440,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (error != null) ...[
-                  _ErrorBanner(error!),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (error != null) ...[
+                    _ErrorBanner(error!),
+                    const SizedBox(height: 10),
+                  ],
+                  Text('Amount: ${bill.amount.format()}',
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 12),
+                  _PaymentSourceSelector(
+                    source: source,
+                    owners: owners,
+                    companyBoxBalancePaisa: box.companyCashBalancePaisa,
+                    selectedOwnerId: ownerId,
+                    onSourceChanged: (s) => setState(() => source = s),
+                    onOwnerChanged: (id) => setState(() => ownerId = id),
+                  ),
+                  if (short) ...[
+                    const SizedBox(height: 10),
+                    _InsufficientBalanceBanner(
+                      sourceName: srcName,
+                      availablePaisa: avail,
+                      requiredPaisa: bill.amountPaisa,
+                    ),
+                  ],
                   const SizedBox(height: 10),
-                ],
-                Text('Amount: ${bill.amount.format()}',
-                    style: const TextStyle(fontWeight: FontWeight.w700)),
-                const SizedBox(height: 12),
-                _PaymentSourceSelector(
-                  source: source,
-                  owners: owners,
-                  companyBoxBalancePaisa: box.companyCashBalancePaisa,
-                  selectedOwnerId: ownerId,
-                  onSourceChanged: (s) => setState(() => source = s),
-                  onOwnerChanged: (id) => setState(() => ownerId = id),
-                ),
-                if (short) ...[
-                  const SizedBox(height: 10),
-                  _InsufficientBalanceBanner(
-                    sourceName: srcName,
-                    availablePaisa: avail,
-                    requiredPaisa: bill.amountPaisa,
+                  _DateTile(
+                    label: 'Paid Date',
+                    value: date,
+                    onPick: (d) => setState(() => date = d),
+                  ),
+                  const SizedBox(height: 12),
+                  _TotpVerificationField(
+                    controller: totpCtrl,
                   ),
                 ],
-                const SizedBox(height: 10),
-                _DateTile(
-                  label: 'Paid Date',
-                  value: date,
-                  onPick: (d) => setState(() => date = d),
-                ),
-              ],
+              ),
             ),
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
+              onPressed: saving ? null : () => Navigator.of(ctx).pop(false),
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: short
+              onPressed: (saving || short)
                   ? null
                   : () async {
+                      final totpErr = _validateTotpCode(totpCtrl.text);
+                      if (totpErr != null) {
+                        setState(() => error = totpErr);
+                        return;
+                      }
+                      setState(() {
+                        saving = true;
+                        error = null;
+                      });
                       try {
                         await ref.read(unifiedRepositoryProvider).markBillPaid(
                               billId: bill.id,
                               paidDate: date,
                               paymentSource: source,
                               ownerId: source == 'owner' ? ownerId : null,
+                              totpCode: totpCtrl.text.trim(),
                             );
                         invalidateAllUnifiedProviders(ref.invalidate);
                         if (ctx.mounted) Navigator.of(ctx).pop(true);
                       } catch (e) {
-                        setState(() => error = e.toString());
+                        setState(() {
+                          saving = false;
+                          error = e.toString();
+                        });
                       }
                     },
-              child: const Text('Mark Paid'),
+              child: Text(saving ? 'Verifying...' : 'Verify & Mark Paid'),
             ),
           ],
         );
       },
     ),
   );
+  totpCtrl.dispose();
   return ok ?? false;
 }

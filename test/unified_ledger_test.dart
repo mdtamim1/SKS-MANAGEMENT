@@ -439,18 +439,30 @@ void main() {
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
 
-      // Tapping Transfer opens Owner-to-Owner Transfer dialog
+      // Tapping Transfer opens Owner-to-Owner Transfer dialog with Google Authenticator gate
       await tester.tap(find.text('Transfer'));
       await tester.pumpAndSettle();
       expect(find.text('Owner-to-Owner Transfer / Borrow'), findsOneWidget);
       expect(find.text('To Owner (Recipient) *'), findsOneWidget);
+      expect(find.byKey(const Key('settlement_totp_field')), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Transfer Amount (৳) *'),
+        '100',
+      );
+      await tester.tap(find.text('Verify & Confirm Transfer'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Enter a valid 6-digit Google Authenticator code.'),
+        findsOneWidget,
+      );
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
 
-      // Tapping Withdraw opens Withdraw From Balance selector
+      // Tapping Withdraw opens Withdraw From Balance selector + Authenticator gate
       await tester.tap(find.text('− Withdraw'));
       await tester.pumpAndSettle();
       expect(find.text('Withdraw From Balance *'), findsOneWidget);
+      expect(find.byKey(const Key('settlement_totp_field')), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
 
@@ -485,6 +497,7 @@ void main() {
       await tester.tap(find.text('Pay Salary').first);
       await tester.pumpAndSettle();
       expect(find.text('Pay From'), findsOneWidget);
+      expect(find.byKey(const Key('settlement_totp_field')), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
 
@@ -501,7 +514,31 @@ void main() {
       await tester.tap(find.text('Add Work'));
       await tester.pumpAndSettle();
       expect(find.text('Client Address (Optional)'), findsOneWidget);
+      expect(find.byKey(const Key('settlement_totp_field')), findsOneWidget);
       await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Complete').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Complete & Lock Work?'), findsOneWidget);
+      expect(find.byKey(const Key('settlement_totp_field')), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Bill & Expenses'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add Bill').first);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('settlement_totp_field')), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mark Paid').first);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('settlement_totp_field')), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text("Work's"));
       await tester.pumpAndSettle();
 
       // Selecting the completed work locks its detail panel too

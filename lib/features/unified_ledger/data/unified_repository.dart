@@ -65,7 +65,11 @@ class UnifiedRepository {
     String? address,
     int openingBalancePaisa = 0,
     String? notes,
+    String? totpCode,
   }) async {
+    if (openingBalancePaisa != 0) {
+      await verifyFreshTotp(totpCode ?? '');
+    }
     await _client.rpc(
       'ul_create_owner',
       params: {
@@ -118,7 +122,9 @@ class UnifiedRepository {
     String paymentSource = 'owner_balance',
     String? title,
     String? notes,
+    required String totpCode,
   }) async {
+    await verifyFreshTotp(totpCode);
     await _client.rpc(
       'ul_add_owner_txn',
       params: {
@@ -140,7 +146,9 @@ class UnifiedRepository {
     required int amountPaisa,
     required DateTime txDate,
     String? notes,
+    required String totpCode,
   }) async {
+    await verifyFreshTotp(totpCode);
     await _client.rpc(
       'ul_transfer_between_owners',
       params: {
@@ -187,7 +195,11 @@ class UnifiedRepository {
     required DateTime joinDate,
     int openingDuePaisa = 0,
     String? notes,
+    String? totpCode,
   }) async {
+    if (monthlySalaryPaisa > 0 || openingDuePaisa != 0) {
+      await verifyFreshTotp(totpCode ?? '');
+    }
     await _client.rpc(
       'ul_create_staff',
       params: {
@@ -212,7 +224,12 @@ class UnifiedRepository {
     String? address,
     required int monthlySalaryPaisa,
     String? notes,
+    bool requireTotp = false,
+    String? totpCode,
   }) async {
+    if (requireTotp) {
+      await verifyFreshTotp(totpCode ?? '');
+    }
     await _client.rpc(
       'ul_update_staff_profile',
       params: {
@@ -243,7 +260,9 @@ class UnifiedRepository {
   Future<void> updateStaffRate({
     required String personId,
     required int monthlySalaryPaisa,
+    required String totpCode,
   }) async {
+    await verifyFreshTotp(totpCode);
     await _client.rpc(
       'ul_update_staff_rate',
       params: {
@@ -263,7 +282,9 @@ class UnifiedRepository {
     List<OwnerSplitAllocation>? ownerSplits,
     String? title,
     String? notes,
+    required String totpCode,
   }) async {
+    await verifyFreshTotp(totpCode);
     await _client.rpc(
       'ul_add_staff_txn',
       params: {
@@ -328,7 +349,9 @@ class UnifiedRepository {
     String initialExpenseSource = 'company_box',
     String? initialOwnerId,
     int clientAdvancePaisa = 0,
+    required String totpCode,
   }) async {
+    await verifyFreshTotp(totpCode);
     await _client.rpc(
       'ul_create_work',
       params: {
@@ -360,7 +383,9 @@ class UnifiedRepository {
     required DateTime workDate,
     DateTime? dueDate,
     String? notes,
+    required String totpCode,
   }) async {
+    await verifyFreshTotp(totpCode);
     await _client.rpc(
       'ul_update_work',
       params: {
@@ -387,7 +412,9 @@ class UnifiedRepository {
     String paymentSource = 'company_box',
     String? ownerId,
     String? notes,
+    required String totpCode,
   }) async {
+    await verifyFreshTotp(totpCode);
     await _client.rpc(
       'ul_add_work_txn',
       params: {
@@ -405,7 +432,12 @@ class UnifiedRepository {
     );
   }
 
-  Future<void> setWorkStatus(String workId, String status) async {
+  Future<void> setWorkStatus(
+    String workId,
+    String status, {
+    required String totpCode,
+  }) async {
+    await verifyFreshTotp(totpCode);
     await _client.rpc(
       'ul_set_work_status',
       params: {'p_work_id': workId, 'p_status': status},
@@ -432,7 +464,9 @@ class UnifiedRepository {
     String paymentSource = 'company_box',
     String? ownerId,
     String? notes,
+    required String totpCode,
   }) async {
+    await verifyFreshTotp(totpCode);
     await _client.rpc(
       'ul_add_bill_expense',
       params: {
@@ -455,7 +489,9 @@ class UnifiedRepository {
     required DateTime paidDate,
     String paymentSource = 'company_box',
     String? ownerId,
+    required String totpCode,
   }) async {
+    await verifyFreshTotp(totpCode);
     await _client.rpc(
       'ul_mark_bill_paid',
       params: {
@@ -467,12 +503,8 @@ class UnifiedRepository {
     );
   }
 
-  /// Verifies fresh Google Authenticator TOTP challenge (#8) and invokes secure delete RPC.
-  Future<void> deleteWithTotp({
-    required String entityType,
-    required String entryId,
-    required String totpCode,
-  }) async {
+  /// Verifies fresh Google Authenticator TOTP challenge with Supabase MFA.
+  Future<void> verifyFreshTotp(String totpCode) async {
     final trimmed = totpCode.trim();
     if (!RegExp(r'^\d{6}$').hasMatch(trimmed)) {
       throw const AuthException(
@@ -492,6 +524,15 @@ class UnifiedRepository {
       factorId: verified.first.id,
       code: trimmed,
     );
+  }
+
+  /// Verifies fresh Google Authenticator TOTP challenge (#8) and invokes secure delete RPC.
+  Future<void> deleteWithTotp({
+    required String entityType,
+    required String entryId,
+    required String totpCode,
+  }) async {
+    await verifyFreshTotp(totpCode);
     await _client.rpc(
       'ul_delete_ledger_entry',
       params: {

@@ -1,5 +1,5 @@
 begin;
-select extensions.plan(47);
+select extensions.plan(51);
 
 do $$
 declare
@@ -114,6 +114,38 @@ select extensions.is(
   0::bigint,
   'Empty company box starts at 0'
 );
+
+-- Every financial settlement RPC rejects without a fresh 90s Google Authenticator challenge
+select extensions.throws_ok(
+  $$select public.ul_add_owner_txn(gen_random_uuid(), gen_random_uuid(), 'deposit', 100000, app.today_dhaka(), 'Blocked Deposit', null, 'owner_balance')$$,
+  'P0001',
+  null,
+  'Owner settlement rejects when no fresh 90s Google Authenticator verification exists'
+);
+select extensions.throws_ok(
+  $$select public.ul_add_staff_txn(gen_random_uuid(), gen_random_uuid(), 'salary_payment', 100000, app.today_dhaka(), 'company_box', null, null, null, null)$$,
+  'P0001',
+  null,
+  'Staff settlement rejects when no fresh 90s Google Authenticator verification exists'
+);
+select extensions.throws_ok(
+  $$select public.ul_create_work('Blocked Work', null, null, 100000, 0, app.today_dhaka(), null, null, 0, null, 'company_box', null, 0, null)$$,
+  'P0001',
+  null,
+  'Work contract creation rejects when no fresh 90s Google Authenticator verification exists'
+);
+select extensions.throws_ok(
+  $$select public.ul_add_bill_expense(gen_random_uuid(), 'bill', 'Rent', 'Blocked Bill', 100000, app.today_dhaka(), false, 'unpaid', null, null)$$,
+  'P0001',
+  null,
+  'Bill/expense creation rejects when no fresh 90s Google Authenticator verification exists'
+);
+
+-- Simulate verified Google Authenticator challenge for settlement tests
+reset role;
+insert into auth.mfa_challenges (id, factor_id, created_at, verified_at, ip_address)
+values (gen_random_uuid(), '99990001-0000-4000-8000-000000000021', now(), now(), '127.0.0.1');
+set local role authenticated;
 
 -- Create two Owners (A = 10,000, B = 6,000) & Test Insufficient Balance + Transfers + Equal/Custom Splits (#1, #2, #3, #4)
 do $$
@@ -294,6 +326,10 @@ select extensions.throws_ok(
 );
 
 -- Direct SQL DELETE blocked & ul_delete_ledger_entry requires fresh Google Authenticator challenge (#8)
+reset role;
+delete from auth.mfa_challenges where factor_id = '99990001-0000-4000-8000-000000000021';
+set local role authenticated;
+
 select extensions.throws_ok(
   $$delete from public.ledger_owner_txns where tx_type = 'deposit'$$,
   '42501',
